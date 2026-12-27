@@ -1,11 +1,11 @@
 # Új verziószámra (package.json) magától kiadást készít, exével együtt.
+# Minden feltöltésnél megnézi, van-e még ki nem adott változat: így egy próbahiba javítása után is kijön.
 # Csak akkor jelenik meg, ha a windowsos próba is átment. Kézzel feltett v* címkére is működik.
 name: Kiadás
 on:
   push:
     branches: ['**']
     tags: ['v*']
-    paths: ['package.json', '.github/workflows/release.yml']
   workflow_dispatch:
 permissions:
   contents: read
