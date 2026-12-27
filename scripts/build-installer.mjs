@@ -16,7 +16,7 @@ const run = (cmd, args, options) => execFileSync(cmd, args, { stdio: ['ignore', 
 
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
-if (!await stat(zip).catch(() => null)) run('curl', ['-fsSL', '-o', zip, `https://github.com/electron/electron/releases/download/v${ELECTRON}/electron-v${ELECTRON}-win32-x64.zip`]);
+if (!await stat(zip).catch(() => null)) run('curl', ['-fsSL', '--retry', '5', '--retry-all-errors', '--retry-delay', '10', '-o', zip, `https://github.com/electron/electron/releases/download/v${ELECTRON}/electron-v${ELECTRON}-win32-x64.zip`]);
 if (createHash('sha256').update(await readFile(zip)).digest('hex') !== SHA256) throw new Error('Az Electron-csomag ellenőrző összege hibás.');
 run('unzip', ['-q', zip, '-d', out]);
 
