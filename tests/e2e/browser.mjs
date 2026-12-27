@@ -34,7 +34,7 @@ assert.equal(await page.locator('.key').count(), 105);
 await click('Örvény'); await wait(() => dev.config[1] === 3);
 await shot('2-beepitett');
 
-await click('Festés');
+await click('Festés'); await page.waitForTimeout(450); // a rajz mérete animálva vált
 const box = async (id) => { const b = await page.locator(`.key[data-id="${id}"]`).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
 await page.mouse.move(...await box(43)); await page.mouse.down(); await page.mouse.move(...await box(49), { steps: 20 }); await page.mouse.up();
 await click('WASD');
@@ -112,10 +112,10 @@ await click('Egér'); await click('Egér csatlakoztatása'); await page.getByTex
 await wait(() => rat.shown && Object.values(rat.shown).flat().some((v) => v > 80)); await shot('16-eger');
 await click('Saját élő fény'); await click('Három szín'); await wait(() => rat.shown[1].join() === '255,45,85' && rat.shown[3].join() === '0,200,255');
 await click('Beépített effekt'); await click('Hullám'); await wait(() => rat.effect?.[1] === 3);
-await page.getByLabel('2. fokozat DPI').fill('1230'); await page.getByLabel('2. fokozat DPI').press('Tab'); await click('4. fokozat törlése');
+await page.getByLabel('2. szint DPI').fill('1230'); await page.getByLabel('2. szint DPI').press('Tab'); await click('4. szint törlése');
 await page.getByRole('button', { name: /^Hátsó oldalgomb/ }).click(); await click('Billentyű vagy kombináció'); await shot('17-gombok', { fullPage: true });
 await click('Mentés az egérre'); await click('Visszaállítás'); await page.getByText('Visszaállt az előző beállítás.').waitFor(); assert.equal(await dev(() => rat.sectors.get(1)[47]), 8);
-await page.getByRole('button', { name: /^Hátsó oldalgomb/ }).click().catch(() => {}); await page.getByLabel('2. fokozat DPI').fill('1230'); await page.getByLabel('2. fokozat DPI').press('Tab'); await click('4. fokozat törlése'); if (!await page.getByRole('button', { name: 'Billentyű vagy kombináció' }).isVisible()) await page.getByRole('button', { name: /^Hátsó oldalgomb/ }).click(); await click('Billentyű vagy kombináció');
+await page.getByRole('button', { name: /^Hátsó oldalgomb/ }).click().catch(() => {}); await page.getByLabel('2. szint DPI').fill('1230'); await page.getByLabel('2. szint DPI').press('Tab'); await click('4. szint törlése'); if (!await page.getByRole('button', { name: 'Billentyű vagy kombináció' }).isVisible()) await page.getByRole('button', { name: /^Hátsó oldalgomb/ }).click(); await click('Billentyű vagy kombináció');
 await click('Mentés az egérre'); await click('Igen, megtartom'); await page.getByText('Az egér naprakész.').waitFor();
 assert.deepEqual(await dev(() => [...rat.sectors.get(1).subarray(3, 11), ...rat.sectors.get(1).subarray(44, 48)]), [0x90, 1, 0xe2, 4, 0x40, 6, 0, 0, 0x80, 2, 1, 6]);
 // DPI-váltás: az egér és a számsor színnel jelzi, aztán visszaáll
