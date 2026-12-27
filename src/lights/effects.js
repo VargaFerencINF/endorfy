@@ -2,7 +2,9 @@
 // A billentyű x és y koordinátája 0 és 1 közötti; az u a valódi arányt tartja (szélesség = 1).
 
 import { add, clamp, fract, hash, hexToRgb, mix, mul, rgbToHex } from './color.js';
-import { BOOM_LENGTH, TANK_LENGTH, boomScene, tankScene } from './animations.js';
+import { BOOM_LENGTH, FIRE_AT, HIT_AT, TANK_LENGTH, boomScene, tankScene } from './animations.js';
+
+import { AIR_CUES, AIR_LENGTH, DUEL_CUES, DUEL_LENGTH, MINES_CUES, MINES_LENGTH, NUKE_CUES, NUKE_LENGTH, airScene, duelScene, minesScene, nukeScene } from './battle.js';
 
 export { hexToRgb, rgbToHex };
 
@@ -190,10 +192,18 @@ export const LIVE_EFFECTS = {
     } },
   text: { name: 'Futó felirat', hint: 'A szöveged végigfut a billentyűzeten.', uses: ['speed'],
     fn: (k, t, p) => (textPixel(p.text, k, t) ? p.ramp(k.x) : mul(p.ramp(1 - k.x), 0.03)) },
-  tank: { name: 'Tanklövés', hint: 'Egy tank előregördül és tüzel. Ha gépelsz, a leütött billentyűt veszi célba.', uses: ['speed', 'scale'], reactive: true, scene: true, length: TANK_LENGTH,
+  tank: { name: 'Tanklövés', hint: 'Egy tank előregördül és tüzel. Ha gépelsz, a leütött billentyűt veszi célba.', uses: ['speed', 'scale'], reactive: true, scene: true, layer: true, length: TANK_LENGTH, cues: [[FIRE_AT, 'shot'], [HIT_AT, 'boom']],
     stops: ['#2fbf1f', '#a01000', '#ff4a00', '#ffb000', '#fff6d0'], fn: (k, t, p, input) => tankScene(k, t, sceneColors(p, true), input) },
-  boom: { name: 'Robbanás', hint: 'Lökéshullám, tűzgömb és szétrepülő szilánkok. Minden leütés robban.', uses: ['speed', 'scale'], reactive: true, scene: true, length: BOOM_LENGTH,
+  boom: { name: 'Robbanás', hint: 'Lökéshullám, tűzgömb és szétrepülő szilánkok. Minden leütés robban.', uses: ['speed', 'scale'], reactive: true, scene: true, layer: true, length: BOOM_LENGTH, cues: [[0, 'boom']],
     stops: ['#a01000', '#ff4a00', '#ffb000', '#fff6d0'], fn: (k, t, p, input) => boomScene(k, t, sceneColors(p, false), input) },
+  duel: { name: 'Tankpárbaj', hint: 'Két tank lő egymásra a két szélről, a vesztes felrobban. Hogy melyik, az minden körben más.', uses: ['speed', 'scale'], reactive: true, scene: true, length: DUEL_LENGTH, cues: DUEL_CUES,
+    stops: ['#2fbf1f', '#a01000', '#ff4a00', '#ffb000', '#fff6d0'], fn: (k, t, p, input) => duelScene(k, t, sceneColors(p, true), input) },
+  air: { name: 'Légicsapás', hint: 'Egy bombázó végigrepül fölötted, és sorban ledobja a bombáit. Minden leütésre is hull egy.', uses: ['speed', 'scale'], reactive: true, scene: true, length: AIR_LENGTH, cues: AIR_CUES,
+    stops: ['#6f8fb8', '#a01000', '#ff4a00', '#ffb000', '#fff6d0'], fn: (k, t, p, input) => airScene(k, t, sceneColors(p, true), input) },
+  mines: { name: 'Aknamező', hint: 'A pirosan pislogó billentyűk aknák. Ha gépelés közben rálépsz egyre, robban, és viszi a szomszédait is.', uses: ['speed', 'scale'], reactive: true, scene: true, length: MINES_LENGTH, cues: MINES_CUES,
+    stops: ['#a01000', '#ff4a00', '#ffb000', '#fff6d0'], fn: (k, t, p, input) => minesScene(k, t, sceneColors(p, false), input) },
+  nuke: { name: 'Atombomba', hint: 'Sziréna, visszaszámlálás, vakító villanás, aztán a gombafelhő.', uses: ['speed', 'scale'], reactive: true, scene: true, length: NUKE_LENGTH, cues: NUKE_CUES,
+    stops: ['#8a0c00', '#ff3c00', '#ffa200', '#fff3c4'], fn: (k, t, p, input) => nukeScene(k, t, sceneColors(p, false), input) },
   trail: { name: 'Utánfény', hint: 'A leütött billentyű felizzik, majd lassan elhalványul.', uses: ['speed'], reactive: true,
     fn: (k, t, p, input) => {
       const at = input.last.get(k.id), age = at === undefined ? 9 : (input.now - at) * p.speed;

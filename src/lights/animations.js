@@ -8,7 +8,7 @@ export const FIRE_AT = 1.5, HIT_AT = FIRE_AT + LONG_FLIGHT; // a hangok is ezekh
 const SMOKE = [70, 58, 82];
 
 // Folytonos zaj 0 és 1 között: ettől gomolyog a tűz, nem csak szikrázik
-function turbulence(x, y, z) {
+export function turbulence(x, y, z) {
   const s = (q) => q * q * (3 - 2 * q), xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z), fx = s(x - xi), fy = s(y - yi), fz = s(z - zi);
   const at = (i, j, n) => hash(xi + i + (zi + n) * 57, yi + j + (zi + n) * 113);
   const layer = (n) => (at(0, 0, n) * (1 - fx) + at(1, 0, n) * fx) * (1 - fy) + (at(0, 1, n) * (1 - fx) + at(1, 1, n) * fx) * fy;
@@ -19,6 +19,7 @@ function turbulence(x, y, z) {
 export function explosion(k, x, v, age, heat, size = 1, seed = 0) {
   if (age < 0 || age > BOOM_LENGTH) return [0, 0, 0];
   const dx = k.x - x, dv = k.v - v, d = Math.hypot(dx, dv), fade = clamp((BOOM_LENGTH - age) / 0.7);
+  if (d > 0.95 * size ** 0.5 + 0.1 || (age > 0.95 && d > 0.42 * size + 0.12)) return [0, 0, 0]; // ide már semmi sem ér el
   let c = [0, 0, 0];
   // Füst: a tűz után marad, felfelé és oldalra oszlik
   if (age > 0.35) {
@@ -55,13 +56,13 @@ export function explosion(k, x, v, age, heat, size = 1, seed = 0) {
     }
   }
   // Első villanás: egy pillanatra minden fehér
-  return age < 0.13 ? mix(c, [255, 255, 255], clamp((1 - age / 0.13) * 1.5 * (1.2 - (d * 1.2) / size))) : c;
+  return age < 0.13 ? mix(c, [255, 255, 255], clamp((1 - age / 0.13) * 1.5 * (1.2 - (d * (size > 1.3 ? 1.2 : 3)) / size)) /* a kicsik csak a környezetüket villantják */) : c;
 }
 
 // Tank oldalnézetből. A legalsó sor a talaj, fölötte lánctalp, páncéltest, torony és cső, legfelül antenna.
 // Minden résznek külön színe van, hogy a formája jól kivehető legyen.
-const MUZZLE = 0.36;
-function tank(k, shift, recoil, body, now) {
+export const MUZZLE = 0.36;
+export function tank(k, shift, recoil, body, now) {
   const x = k.x - shift, row = k.fromBottom ?? 0, light = mix(body, [255, 255, 255], 0.35);
   if (row === 1 && x > 0 && x < 0.255) return fract(x * 11 - shift * 22) < 0.5 ? [255, 150, 30] : [38, 22, 6]; // lánctalp, gördülő kerekekkel
   if (row === 2 && x > -0.012 && x < 0.272) return x > 0.235 ? [255, 255, 190] : body; // páncéltest, elöl fényszóró
@@ -71,7 +72,7 @@ function tank(k, shift, recoil, body, now) {
   return null;
 }
 // A lövedék ívelt pályán repül; q: 0 (torkolat) és 1 (cél) között
-function shell(k, from, to, q, heat) {
+export function shell(k, from, to, q, heat) {
   if (q < 0 || q >= 1) return [0, 0, 0];
   let c = [0, 0, 0];
   for (let i = 0; i < 4; i++) {
@@ -82,7 +83,7 @@ function shell(k, from, to, q, heat) {
   }
   return c;
 }
-const muzzleFlash = (k, from, age, heat) => (age >= 0 && age < 0.26 ? mul(mix(heat(0.8), [255, 255, 255], clamp(1 - age / 0.1)), clamp(1.4 - Math.hypot((k.x - from.x - 0.035) * 0.7, k.v - from.v) / 0.075) * (1 - age / 0.26)) : [0, 0, 0]);
+export const muzzleFlash = (k, from, age, heat) => (age >= 0 && age < 0.26 ? mul(mix(heat(0.8), [255, 255, 255], clamp(1 - age / 0.1)), clamp(1.4 - Math.hypot((k.x - from.x - 0.035) * 0.7, k.v - from.v) / 0.075) * (1 - age / 0.26)) : [0, 0, 0]);
 
 export const TANK_LENGTH = HIT_AT + BOOM_LENGTH;
 export function tankScene(k, t, p, input) {

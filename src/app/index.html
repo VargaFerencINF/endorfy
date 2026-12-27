@@ -7,8 +7,9 @@
 <style>/*STYLE*/</style>
 </head>
 <body>
-<header class="bar">
+<aside class="side">
   <h1>Kopogó</h1>
+  <nav class="nav" id="views" aria-label="Menü"></nav>
   <div class="profiles">
     <label for="profile">Profil</label>
     <select id="profile"></select>
@@ -16,9 +17,12 @@
     <button class="quiet" id="profile-rename">Átnevezés</button>
     <button class="quiet" id="profile-delete">Törlés</button>
   </div>
-  <p class="status" id="status" role="status"></p>
-  <button class="cap strong" id="connect">Csatlakozás</button>
-</header>
+  <div class="link">
+    <p class="status" id="status" role="status"></p>
+    <button class="cap" id="connect">Csatlakozás</button>
+    <button class="quiet" id="update" hidden></button>
+  </div>
+</aside>
 <main>
   <section class="stage" aria-label="Billentyűzet">
     <div class="board" id="board">
@@ -27,7 +31,6 @@
     </div>
     <p class="hint" id="hint"></p>
   </section>
-  <nav class="tabs" id="views" aria-label="Szerkesztő"></nav>
   <section class="panel" id="panel"></section>
 </main>
 <dialog id="dialog"></dialog>

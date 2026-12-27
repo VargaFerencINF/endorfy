@@ -10,6 +10,8 @@ import { startGame } from '../../src/extras/games.js';
 import { MOODS } from '../../src/lights/effects.js';
 import { BOOM_LENGTH, FIRE_AT, HIT_AT } from '../../src/lights/animations.js';
 import { MusicAnalyser } from '../../src/lights/music.js';
+import { isMine } from '../../src/lights/battle.js';
+import { cleanReleases, newer } from '../../src/app/updates.js';
 import { FakeDevice } from '../helpers/fake.js';
 
 const open = async (o) => { const d = new FakeDevice(o); const k = new Keyboard(d, { timeout: 100 }); await k.open(); return [k, d]; };
@@ -181,4 +183,36 @@ test('zene: 120 BPM-es dobot követ halkan is, csendben sötét, és nem villog 
   for (const gain of [1, 0.3]) { const { at, top } = play(gain, 0.5, 10); assert.ok(at.length >= 17 && at.length <= 21, `${gain}: ${at.length} ütem`); assert.ok(top > 0.9); assert.ok(at.slice(2).every((t) => t % 0.5 < 0.1 || t % 0.5 > 0.45)); }
   assert.deepEqual(play(0, 0.5, 3), { at: [], top: 0 });
   const fast = play(1, 0.1, 6).at; assert.ok(fast.every((t, i) => !i || t - fast[i - 1] >= 0.33));
+});
+
+const board = MODELS.thock.ansi, boardKeys = board.keys.map(([id, x, y, w, h]) => ({ id, x: (x + w / 2) / board.w, y: (y + h / 2) / board.h, v: (y + h / 2) / board.w, aspect: board.h / board.w, fromBottom: Math.max(0, Math.min(5, Math.round((1 - (y + h / 2) / board.h) * 6 - 0.5))), top: 5 }));
+const frame = (id, t, more = {}, input = {}) => { const fx = LIVE_EFFECTS[id], set = { ramp: ramp(fx.stops), pal: palette(fx.stops), count: fx.stops.length, scale: 1, speed: 1, once: true, ...more }; return boardKeys.map((k) => fx.fn(k, t, set, { hits: [], now: 0, keys: boardKeys, ...input })); };
+const bright = (f) => f.reduce((n, c) => n + Math.max(...c), 0) / f.length;
+test('jelenetek: végig érvényes színek, a végére elsötétülnek, és elég gyorsak', () => {
+  for (const [id, fx] of Object.entries(LIVE_EFFECTS).filter(([, x]) => x.scene)) {
+    assert.ok(fx.cues.length && fx.length > 1, id);
+    const start = performance.now(); let n = 0;
+    for (let t = 0; t < fx.length; t += 0.05, n++) for (const c of frame(id, t)) assert.ok(c.length === 3 && c.every((v) => Number.isFinite(v) && v >= -0.01 && v <= 256), `${id} ${t} ${c}`);
+    assert.ok((performance.now() - start) / n < 15, `${id}: ${((performance.now() - start) / n).toFixed(1)} ms/kép`);
+    if (id !== 'tank') assert.ok(bright(frame(id, fx.length - 0.02)) < 45, `${id} vége: ${bright(frame(id, fx.length - 0.02))}`);
+  }
+});
+test('jelenetek: háromnál többször egy másodpercben nem villan fehérre az egész billentyűzet', () => {
+  for (const id of ['tank', 'boom', 'duel', 'air', 'mines', 'nuke']) {
+    const times = []; let was = false;
+    for (let t = 0; t < 14; t += 0.033) { const on = frame(id, t, { once: false }).filter((c) => Math.min(...c) > 150).length > boardKeys.length * 0.5; if (on && !was) times.push(t); was = on; }
+    for (const t of times) assert.ok(times.filter((x) => x >= t && x < t + 1).length <= 3, `${id} ${times}`);
+  }
+});
+test('aknamező: csak az akna robban, a tiszta billentyű nem', () => {
+  const mine = boardKeys.find((k) => isMine(k.id, 0)), safe = boardKeys.find((k) => !isMine(k.id, 0) && boardKeys.every((m) => !isMine(m.id, 0) || Math.hypot(m.x - k.x, m.v - k.v) > 0.05));
+  const at = (k) => bright(frame('mines', 2.6, { once: false }, { now: 5.05, hits: [{ id: k.id, x: k.x, v: k.v, at: 5, tone: 0.5 }] }));
+  assert.ok(at(mine) > at(safe) + 15);
+});
+test('atombomba: a villanás pont a megadott pillanatban jön', () => { assert.ok(bright(frame('nuke', 3.35)) < 90); assert.ok(bright(frame('nuke', 3.45)) > 230); });
+test('kiadások: sorrend, szűrés, egyszerű szöveg', () => {
+  assert.ok(newer('2.10.0', '2.9.9') && !newer('2.3.0', 'v2.3.0') && !newer('2.2.9', '2.3.0'));
+  const list = cleanReleases([{ tag_name: 'v2.2.0', assets: [] }, { tag_name: 'v2.10.0', assets: [{ name: 'x.exe' }], body: '- **A** `b`\n\n### T\n- c' }, { tag_name: 'v3.0.0', draft: true }, { tag_name: 'rossz' }, null]);
+  assert.deepEqual(list.map((r) => [r.version, r.ready, r.notes]), [['2.10.0', true, ['A b']], ['2.2.0', false, []]]);
+  assert.deepEqual(cleanReleases({ message: 'hiba' }), []);
 });

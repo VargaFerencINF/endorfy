@@ -25,7 +25,7 @@ function tone(dest, { type = 'sine', from, to = from, length, gain, delay = 0 })
 }
 function hiss(dest, { filter = 'bandpass', freq, q = 1, length, gain, delay = 0 }) {
   const n = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(), t = ctx.currentTime + delay;
-  n.buffer = noiseBuffer; f.type = filter; f.frequency.value = freq; f.Q.value = q;
+  n.buffer = noiseBuffer; n.loop = true; f.type = filter; f.frequency.value = freq; f.Q.value = q;
   g.gain.setValueAtTime(gain, t);
   g.gain.exponentialRampToValueAtTime(0.0001, t + length);
   n.connect(f).connect(g).connect(dest);
@@ -61,6 +61,24 @@ export function playBoom(delay = 0) {
   hiss(out, { filter: 'lowpass', freq: 520, length: 0.28, gain: 1.4, delay });
   hiss(out, { filter: 'lowpass', freq: 240, length: 0.28, gain: 1, delay: delay + 0.2 });
 }
+// A jelenetek hangjai; mind a megadott késleltetéssel indul, és leállítható
+const CUES = {
+  shot: playShot, boom: playBoom,
+  hit: (d) => { tone(out, { from: 120, to: 36, length: 0.4, gain: 0.6, delay: d }); hiss(out, { filter: 'lowpass', freq: 700, length: 0.25, gain: 0.7, delay: d }); },
+  beep: (d) => tone(out, { from: 1250, length: 0.09, gain: 0.2, delay: d }),
+  siren: (d) => { tone(out, { type: 'sawtooth', from: 330, to: 620, length: 0.5, gain: 0.13, delay: d }); tone(out, { type: 'sawtooth', from: 620, to: 330, length: 0.45, gain: 0.13, delay: d + 0.45 }); },
+  whistle: (d) => tone(out, { from: 1900, to: 420, length: 0.45, gain: 0.16, delay: d }),
+  plane: (d) => { for (const f of [82, 124]) { tone(out, { type: 'sawtooth', from: f * 0.8, to: f * 1.15, length: 3.4, gain: 0.16, delay: d }); } hiss(out, { filter: 'lowpass', freq: 400, length: 3.2, gain: 0.3, delay: d }); },
+  nuke: (d) => { tone(out, { from: 70, to: 20, length: 4.5, gain: 1, delay: d }); hiss(out, { filter: 'lowpass', freq: 380, length: 4, gain: 1.5, delay: d }); hiss(out, { filter: 'lowpass', freq: 160, length: 6, gain: 1, delay: d + 0.5 }); },
+};
+let cueTimers = [];
+export function playCues(list) {
+  stopCues();
+  start();
+  if (ctx.state === 'suspended') ctx.resume();
+  cueTimers = list.map(([at, name]) => setTimeout(() => CUES[name](0), at * 1000));
+}
+export function stopCues() { cueTimers.forEach(clearTimeout); cueTimers = []; }
 export function playChime() {
   start();
   [523, 659, 784, 1047].forEach((f, i) => tone(out, { from: f, length: 0.6, gain: 0.25, delay: i * 0.16 }));

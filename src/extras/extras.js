@@ -1,7 +1,7 @@
 // Az Automatika és az Extrák fül, az okos billentyűk és az időzítő.
 import { h, select, slider, toast } from '../app/ui.js';
-import { SOUND_STYLES, playBoom, playChime, playKey, playShot } from './sounds.js';
-import { FIRE_AT, HIT_AT } from '../lights/animations.js';
+import { SOUND_STYLES, playChime, playCues, playKey } from './sounds.js';
+import { NUKE_HIT } from '../lights/battle.js';
 import { GAMES, startGame } from './games.js';
 import { MOODS, LIVE_EFFECTS } from '../lights/effects.js';
 
@@ -9,7 +9,8 @@ export const SMART = {
   open: ['Program, fájl vagy mappa megnyitása', 'Indít'], url: ['Weboldal megnyitása', 'Web'], text: ['Szöveg beírása', 'Szöveg'],
   profile: ['Váltás egy profilra', 'Profil'], next: ['Következő profil', 'Prof+'], dark: ['Fények le- és felkapcsolása', 'Fény'],
   brighter: ['Élő fény világosabb', 'Fény+'], dimmer: ['Élő fény sötétebb', 'Fény-'], surprise: ['Meglepetés hangulat', 'Lepj meg'],
-  tank: ['Tanklövés lejátszása', 'Tank'], boom: ['Robbanás lejátszása', 'Bumm'], timer: ['Időzítő indítása vagy leállítása', 'Időzítő'],
+  tank: ['Tanklövés lejátszása', 'Tank'], boom: ['Robbanás lejátszása', 'Bumm'], duel: ['Tankpárbaj lejátszása', 'Párbaj'], air: ['Légicsapás lejátszása', 'Légi'],
+  mines: ['Aknamező lejátszása', 'Akna'], nuke: ['Atombomba lejátszása', 'Atom'], timer: ['Időzítő indítása vagy leállítása', 'Időzítő'],
 };
 export const RISKY = ['open', 'url', 'text'];
 
@@ -56,10 +57,12 @@ export function createExtras(app) {
   }
   function stopTimer() { timer = null; alarmUntil = 0; render(); }
   function checkTimer() {
-    if (!timer || Date.now() < timer.end) return;
+    if (!timer) return;
+    // Atombombás befejezés: a robbanás pont a lejáratkor következik be
+    if (state.timerNuke && !timer.nuked && timer.end - Date.now() <= NUKE_HIT * 1000) { timer.nuked = true; playScene('nuke'); }
+    if (Date.now() < timer.end) return;
     const { minutes, repeat, rest, work } = timer;
-    alarmUntil = performance.now() + 6000;
-    playChime();
+    if (!timer.nuked) { alarmUntil = performance.now() + 6000; playChime(); }
     const text = rest ? 'Vége a szünetnek, folytathatod.' : repeat ? 'Letelt az idő, tarts 5 perc szünetet.' : 'Letelt az idő.';
     toast(text);
     try { new Notification('Kopogó', { body: text, silent: true }); } catch { /* böngészőben engedély nélkül nincs értesítés */ }
@@ -86,7 +89,7 @@ export function createExtras(app) {
   let scene = null;
   function playScene(id) {
     scene = { id, at: performance.now(), length: LIVE_EFFECTS[id].length * 1000 };
-    if (id === 'boom') playBoom(); else { playShot(FIRE_AT); playBoom(HIT_AT); }
+    playCues(LIVE_EFFECTS[id].cues);
   }
   // Az éppen futó jelenet, vagy null
   function currentScene(now) {
@@ -106,7 +109,7 @@ export function createExtras(app) {
       case 'next': { const i = state.profiles.findIndex((p) => p.id === state.current); app.switchProfile(state.profiles[(i + 1) % state.profiles.length].id); break; }
       case 'dark': app.setDark(!app.isDark()); break;
       case 'brighter': case 'dimmer': l.bright = Math.max(10, Math.min(100, l.bright + (a.do === 'brighter' ? 15 : -15))); persist(); render(); break;
-      case 'tank': case 'boom': playScene(a.do); break;
+      case 'tank': case 'boom': case 'duel': case 'air': case 'mines': case 'nuke': playScene(a.do); break;
       case 'surprise': surprise(); break;
       case 'timer': if (timer) stopTimer(); else startTimer(Number(a.value) || 25); break;
       default:
@@ -151,7 +154,7 @@ export function createExtras(app) {
     return [
       !native && h('p', {}, 'A programhoz kötött profil és az elalvás a telepített Windows-programban működik, böngészőben nem.'),
       h('div', { class: 'cols' },
-        h('div', { class: 'stack' }, h('h2', {}, 'Profil programonként'),
+        h('div', { class: 'stack card' }, h('h2', {}, 'Profil programonként'),
           h('p', { class: 'soft' }, 'Ha a megadott program kerül előtérbe, a Kopogó átvált a hozzá tartozó profilra, utána pedig vissza.'),
           a.rules.length > 0 && h('table', { class: 'events' }, h('tbody', {}, a.rules.map((r) => h('tr', {}, h('td', {}, r.app), h('td', {}, state.profiles.find((p) => p.id === r.profile)?.name ?? 'Törölt profil'),
             h('td', {}, h('button', { class: 'quiet', 'aria-label': `${r.app} szabály törlése`, onclick: () => { a.rules = a.rules.filter((x) => x !== r); persist(); render(); } }, 'Törlés')))))),
@@ -159,7 +162,7 @@ export function createExtras(app) {
           seenApps.length > 0 && h('div', { class: 'row' }, 'Nemrég használt', seenApps.map((x) => h('button', { class: 'quiet', onclick: () => { name.value = x; } }, x))),
           h('label', { class: 'check' }, check('Kiosztás feltöltése is', a.upload, (v) => { a.upload = v; }), 'A kiosztást is töltse fel váltáskor'),
           h('p', { class: 'soft' }, 'Csak akkor kapcsold be, ha a profilok kiosztása eltér. Minden váltás a billentyűzet memóriájába ír, és egy pillanatra megakasztja a fényeket.')),
-        h('div', {}, h('h2', {}, 'Fények'),
+        h('div', { class: 'card' }, h('h2', {}, 'Fények'),
           setting('Elalvás', 'Ha ennyi ideig nem nyúlsz a géphez, a billentyűzet elsötétül. Az első mozdulatra visszajön.', select(a.sleep, [[0, 'Soha'], [2, '2 perc'], [5, '5 perc'], [10, '10 perc'], [30, '30 perc']], (v) => { a.sleep = Number(v); persist(); render(); }, { 'aria-label': 'Elalvás', disabled: !native })),
           setting('Éjszakai halványítás', 'Az élő effekteket halványítja a megadott időszakban.', check('Éjszakai halványítás', a.night.on, (v) => { a.night.on = v; })),
           a.night.on && h('div', { class: 'stack' }, h('div', { class: 'row' }, h('input', { type: 'time', 'aria-label': 'Mettől', value: a.night.from, onchange: (e) => { if (e.target.value) a.night.from = e.target.value; persist(); } }), 'és', h('input', { type: 'time', 'aria-label': 'Meddig', value: a.night.to, onchange: (e) => { if (e.target.value) a.night.to = e.target.value; persist(); } }), 'között'),
@@ -170,24 +173,25 @@ export function createExtras(app) {
   /* ---------- Extrák ---------- */
   const TABS = { sound: 'Kopogáshang', timer: 'Időzítő', games: 'Játékok', stats: 'Statisztika' };
   function extrasPanel() {
-    return [h('div', { class: 'choices', role: 'group', 'aria-label': 'Extrák' }, Object.entries(TABS).map(([id, name]) => h('button', { class: 'cap', pressed: id === tab, onclick: () => { endGame(); tab = id; render(); } }, name))),
+    return [h('div', { class: 'segments', role: 'group', 'aria-label': 'Extrák' }, Object.entries(TABS).map(([id, name]) => h('button', { class: 'segment', pressed: id === tab, onclick: () => { endGame(); tab = id; render(); } }, name))),
       ...{ sound: soundTab, timer: timerTab, games: gamesTab, stats: statsTab }[tab]()];
   }
   function soundTab() {
     const s = state.sound, set = (k, v) => { s[k] = v; persist(); render(); };
     return [h('div', { class: 'cols' },
-      h('div', { class: 'stack' }, h('label', { class: 'check' }, check('Hang minden leütésre', s.on, (v) => { s.on = v; }), 'Hang minden leütésre'),
+      h('div', { class: 'stack card' }, h('label', { class: 'check' }, check('Hang minden leütésre', s.on, (v) => { s.on = v; }), 'Hang minden leütésre'),
         h('div', { class: 'choices' }, Object.entries(SOUND_STYLES).map(([id, name]) => h('button', { class: 'cap', pressed: s.style === id, onclick: () => { set('style', id); playKey(id, s.volume); } }, name))),
         h('p', { class: 'soft' }, app.native() ? 'Minden programban szól, a hang onnan jön, ahol a billentyű van: balról vagy jobbról.' : 'Böngészőben csak akkor szól, amikor ez az ablak van elöl. A telepített program mindenhol megszólaltatja.')),
-      h('div', { class: 'stack' }, slider('Hangerő', s.volume, [5, 100, 5], (v) => `${v}%`, (v) => { s.volume = v; persist(); }), h('label', { class: 'check' }, check('Hang felengedéskor', s.release, (v) => { s.release = v; }), 'Felengedéskor is szóljon, halkabban')))];
+      h('div', { class: 'stack card' }, slider('Hangerő', s.volume, [5, 100, 5], (v) => `${v}%`, (v) => { s.volume = v; persist(); }), h('label', { class: 'check' }, check('Hang felengedéskor', s.release, (v) => { s.release = v; }), 'Felengedéskor is szóljon, halkabban')))];
   }
   let minutes = 25, repeat = false;
   function timerTab() {
     return [h('div', { class: 'cols' },
-      h('div', { class: 'stack' }, timer ? [h('p', { class: 'big', id: 'timer-left' }, clockText()), h('p', { class: 'soft' }, timer.rest ? 'Szünet' : `${timer.minutes} perces időzítő fut`), h('button', { class: 'cap strong', onclick: stopTimer }, 'Leállítás')]
+      h('div', { class: 'stack card' }, timer ? [h('p', { class: 'big', id: 'timer-left' }, clockText()), h('p', { class: 'soft' }, timer.rest ? 'Szünet' : `${timer.minutes} perces időzítő fut`), h('button', { class: 'cap strong', onclick: stopTimer }, 'Leállítás')]
         : [h('div', { class: 'choices' }, [5, 10, 15, 25, 50].map((m) => h('button', { class: 'cap', pressed: m === minutes, onclick: () => { minutes = m; render(); } }, `${m} perc`))),
           h('label', { class: 'row' }, 'Más idő percben', h('input', { type: 'number', min: 1, max: 600, value: minutes, onchange: (e) => { minutes = Math.max(1, Math.min(600, Number(e.target.value) || 25)); render(); } })),
           h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: repeat, onchange: (e) => { repeat = e.target.checked; } }), 'Pomodoro: 5 perc szünettel ismétlődjön'),
+          h('label', { class: 'check' }, check('Atombomba a végén', state.timerNuke, (v) => { state.timerNuke = v; }), 'A végén atombomba robbanjon'),
           h('button', { class: 'cap strong', onclick: () => startTimer(minutes, repeat) }, 'Indítás')]),
       h('p', { class: 'soft' }, 'Amikor lejár, a billentyűzet felvillan és megszólal egy hang. A hátralévő időt a billentyűkön is láthatod: a Fények fülön, az Élő effektnél válaszd az F-sorhoz vagy a számsorhoz az Időzítőt.'))];
   }
@@ -195,9 +199,9 @@ export function createExtras(app) {
   function play(id) { gameId = id; game = startGame(id); reported = false; render(); document.activeElement?.blur(); }
   function gamesTab() {
     return [h('div', { class: 'cols' },
-      h('div', { class: 'stack' }, h('div', { class: 'choices' }, Object.entries(GAMES).map(([id, [name]]) => h('button', { class: 'cap', pressed: id === gameId, onclick: () => play(id) }, name))),
+      h('div', { class: 'stack card' }, h('div', { class: 'choices' }, Object.entries(GAMES).map(([id, [name]]) => h('button', { class: 'cap', pressed: id === gameId, onclick: () => play(id) }, name))),
         h('p', { class: 'soft' }, 'A játékok magán a billentyűzeten futnak. Közben ez az ablak legyen elöl.')),
-      h('div', { class: 'stack' }, game ? [h('p', { class: 'big', id: 'score' }, String(game.score)), h('p', { id: 'game-text' }, game.over ? 'Vége a játéknak.' : game.text), h('p', { class: 'soft' }, `Eddigi legjobb: ${state.best[gameId] ?? 0}`),
+      h('div', { class: 'stack card' }, game ? [h('p', { class: 'big', id: 'score' }, String(game.score)), h('p', { id: 'game-text' }, game.over ? 'Vége a játéknak.' : game.text), h('p', { class: 'soft' }, `Eddigi legjobb: ${state.best[gameId] ?? 0}`),
         h('div', { class: 'row' }, h('button', { class: 'cap', onclick: () => play(gameId) }, 'Újra'), h('button', { class: 'cap', onclick: () => { endGame(); render(); } }, 'Befejezés'))] : h('p', {}, 'Válassz egy játékot.')))];
   }
   function gameTick() {
@@ -210,11 +214,11 @@ export function createExtras(app) {
     const s = state.stats, top = Object.entries(s.keys).sort((a, b) => b[1] - a[1]).slice(0, 8), days = Array.from({ length: 14 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() - 13 + i); return [d, s.days[dayKey(d)] ?? 0]; });
     const max = Math.max(1, ...days.map((d) => d[1])), fmt = (n) => n.toLocaleString('hu-HU');
     return [h('div', { class: 'cols' },
-      h('div', { class: 'stack' }, h('label', { class: 'check' }, check('Leütések számolása', s.on, (v) => { s.on = v; }), 'Leütések számolása'),
+      h('div', { class: 'stack card' }, h('label', { class: 'check' }, check('Leütések számolása', s.on, (v) => { s.on = v; }), 'Leütések számolása'),
         h('p', { class: 'soft' }, 'Csak azt számolja, melyik billentyűt hányszor nyomtad le. Sorrendet és szöveget nem tárol, és semmit nem küld sehová.'),
         h('p', {}, `Összesen ${fmt(s.total)} leütés, ma ${fmt(s.days[dayKey()] ?? 0)}.`),
         s.total > 0 && h('button', { class: 'quiet', onclick: async () => { if (await app.ask({ title: 'Törlöd a statisztikát?', text: 'A számlálók nulláról indulnak.', ok: 'Törlés' })) { Object.assign(s, { total: 0, keys: {}, days: {} }); persist(); render(); } } }, 'Statisztika törlése')),
-      h('div', { class: 'stack' }, s.total ? [h('h2', {}, 'Elmúlt két hét'), h('div', { class: 'bars', role: 'img', 'aria-label': days.map(([d, n]) => `${d.getDate()}-án ${n}`).join(', ') }, days.map(([d, n]) => h('div', { title: `${d.toLocaleDateString('hu-HU')}: ${fmt(n)}` }, h('i', { style: `height:${Math.max(n ? 3 : 0, (n / max) * 90)}px` }), String(d.getDate())))),
+      h('div', { class: 'stack card' }, s.total ? [h('h2', {}, 'Elmúlt két hét'), h('div', { class: 'bars', role: 'img', 'aria-label': days.map(([d, n]) => `${d.getDate()}-án ${n}`).join(', ') }, days.map(([d, n]) => h('div', { title: `${d.toLocaleDateString('hu-HU')}: ${fmt(n)}` }, h('i', { style: `height:${Math.max(n ? 3 : 0, (n / max) * 90)}px` }), String(d.getDate())))),
         h('h2', {}, 'Leggyakoribb billentyűk'), h('p', {}, top.map(([u, n]) => `${app.usageName(Number(u))} ${fmt(n)}`).join(', '))] : h('p', { class: 'soft' }, 'Itt jelenik meg a hőtérképed, ha bekapcsolod a számolást.')))];
   }
   setInterval(() => { checkTimer(); const el = document.getElementById('timer-left'); if (el && timer) el.textContent = clockText(); }, 250);

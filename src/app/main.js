@@ -5,6 +5,8 @@ import { LEGENDS, MODIFIERS, MEDIA, SHORTCUTS, MACRO_MODES, PRODUCTS, usageLabel
 import { MusicAnalyser } from '../lights/music.js';
 import { h, select, slider, toast, ask, download } from './ui.js';
 import { createExtras, assignSlots, slotCode, slotKeys, isNight } from '../extras/extras.js';
+import { clearTiles, drawTiles, tile } from './gallery.js';
+import { RELEASES_URL, VERSION, fetchReleases, newer } from './updates.js';
 import { load, save, newProfile, newMacro, cleanProfile } from './store.js';
 
 const $ = (id) => document.getElementById(id);
@@ -40,13 +42,14 @@ function buildBoard() {
     const ww = kw + grow, hh = kh + Math.min(grow, 4);
     const label = h('span');
     const el = h('button', { class: ww < 26 ? 'key small' : 'key', type: 'button', style: box(x - grow / 2, y - Math.min(grow, 4) / 2, ww, hh), 'data-id': id }, label);
-    return { id, el, label, x: (x + kw / 2) / layout.w, y: (y + kh / 2) / layout.h, v: (y + kh / 2) / layout.w, aspect: layout.h / layout.w };
+    return { id, el, label, x: (x + kw / 2) / layout.w, y: (y + kh / 2) / layout.h, v: (y + kh / 2) / layout.w, aspect: layout.h / layout.w, w: kw / layout.w };
   });
   // sorok alulról számozva, a futó felirathoz és a tankhoz
   const rows = [...new Set(keys.filter((k) => k.x < 0.6).map((k) => Math.round(k.y * layout.h / 8)))].sort((a, b) => b - a).filter((r, i, all) => !i || all[i - 1] - r > 1);
   for (const k of keys) k.fromBottom = rows.reduce((best, r, i) => (Math.abs(r * 8 - k.y * layout.h) < Math.abs(rows[best] * 8 - k.y * layout.h) ? i : best), 0);
   const gun = keys.find((k) => k.fromBottom === 3);
-  for (const k of keys) k.gunV = gun.v;
+  for (const k of keys) { k.gunV = gun.v; k.top = rows.length - 1; }
+  input.keys = keys;
   const plate = $('plate');
   plate.style.aspectRatio = `${W} / ${H}`;
   plate.replaceChildren(...keys.map((k) => k.el));
@@ -133,7 +136,7 @@ function computeColors(now) {
   } else {
     const fx = LIVE_EFFECTS[p.live.effect] ?? LIVE_EFFECTS.aurora, set = livePrep(p.live);
     const k = (p.live.bright / 100) * (isNight(state.auto.night) ? state.auto.night.level / 100 : 1);
-    const second = LIVE_EFFECTS[p.live.second]?.reactive ? LIVE_EFFECTS[p.live.second] : null, top = hexToRgb(p.live.topColor), topSet = { ...set, pal: () => top, ramp: () => top, scale: 1, speed: 1, quiet: true };
+    const second = LIVE_EFFECTS[p.live.second]?.reactive && !(LIVE_EFFECTS[p.live.second].scene && !LIVE_EFFECTS[p.live.second].layer) ? LIVE_EFFECTS[p.live.second] : null, top = hexToRgb(p.live.topColor), topSet = { ...set, pal: () => top, ramp: () => top, scale: 1, speed: 1, quiet: true };
     phase += dt * p.live.speed;
     input.now = now / 1000;
     input.hits = input.hits.filter((x) => (input.now - x.at) * p.live.speed < 2.9);
@@ -197,7 +200,7 @@ async function tick() {
     const on = Math.floor(now / 250) % 2; colors = new Map(keys.map((k, i) => [k.id, (i + on) % 2 ? [255, 255, 255] : [255, 60, 0]]));
   } else if ((scene = extras.currentScene(now))) {
     const fx = LIVE_EFFECTS[scene.id], set = { pal: palette(fx.stops), ramp: ramp(fx.stops), count: fx.stops.length, scale: 1, speed: 1, once: true };
-    colors = new Map(keys.map((k) => [k.id, fx.fn(k, scene.t, set, { hits: [], now: 0 }).map((v) => Math.max(0, Math.min(255, v)))]));
+    colors = new Map(keys.map((k) => [k.id, fx.fn(k, scene.t, set, { hits: [], now: 0, keys }).map((v) => Math.max(0, Math.min(255, v)))]));
   } else if (dark || (native() && state.auto.sleep && system.idle >= state.auto.sleep * 60)) {
     colors = new Map(keys.map((k) => [k.id, [0, 0, 0]]));
   } else {
@@ -205,7 +208,8 @@ async function tick() {
     if (view === 'extras' && extras.showStats) shown = statColors();
   }
   paintScreen(shown ?? colors, now);
-  const wantLive = kb && !busy && (override || p.light === 'live' || (p.light === 'paint' && view === 'light'));
+  drawTiles(keys, now);
+  const wantLive = kb && !busy && (override || p.light === 'live' || p.light === 'paint');
   if (sending || !kb || busy) return;
   sending = true;
   try {
@@ -226,14 +230,19 @@ const clock = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMess
 
 /* ---------- Hang és képernyő ---------- */
 function stopSource() {
+  sourceTry++;
   source?.stream.getTracks().forEach((t) => t.stop());
   source?.audio?.close();
   source = null; input.screen = null; input.music.reset(); input.bands = input.music.bands;
 }
+let sourceTry = 0;
 async function startSource(kind) {
   stopSource();
+  const attempt = ++sourceTry;
   const stream = kind === 'mic' ? await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } })
     : await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: kind === 'screen' ? 20 : 1 }, ...(desktop ? {} : { systemAudio: 'include' }), audio: kind === 'system' ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false } : false });
+  // Ha közben másik effektre váltottál, ez a megosztás már nem kell
+  if (attempt !== sourceTry || profile().light !== 'live' || (LIVE_EFFECTS[profile().live.effect]?.needs === 'screen') !== (kind === 'screen')) { stream.getTracks().forEach((t) => t.stop()); return; }
   if (kind === 'screen') {
     const video = h('video', { muted: true }); video.muted = true; video.srcObject = stream; await video.play();
     const c = h('canvas', { width: 40, height: 14 });
@@ -266,7 +275,7 @@ function setStatus() {
   const el = $('status');
   el.classList.toggle('on', !!kb);
   const m = currentModel();
-  el.textContent = kb ? `${MODELS[m.model].name} csatlakoztatva` : navigator.hid ? 'Nincs csatlakoztatva, próbamódban vagy' : 'Ez a böngésző nem éri el a billentyűzetet. Nyisd meg Chrome-ban vagy Edge-ben.';
+  el.textContent = kb ? `${MODELS[m.model].name} csatlakoztatva` : navigator.hid ? 'Nincs billentyűzet, próbamód' : 'Ez a böngésző nem éri el a billentyűzetet. Nyisd meg Chrome-ban vagy Edge-ben.';
   $('connect').textContent = kb ? 'Leválasztás' : 'Csatlakozás';
   $('connect').disabled = !navigator.hid;
 }
@@ -287,21 +296,34 @@ async function attach(device) {
     throw e;
   } finally { busy = false; }
   buildBoard(); render(); setStatus();
+  if (state.hwChanged) hwChanged();
 }
 // Ha a profil a beépített effekteket használja, a billentyűzet pillanatnyi állapotából indul.
 function adoptConfig() {
   const c = kb.config, p = profile();
-  if (p.light !== 'hw' || !HARDWARE_MODES.some((m) => m.id === c[CFG.MODE])) return;
+  if (state.hwChanged || p.light !== 'hw' || !HARDWARE_MODES.some((m) => m.id === c[CFG.MODE])) return;
   p.hw = { mode: c[CFG.MODE], brightness: Math.min(4, c[CFG.BRIGHTNESS]), speed: Math.max(0, 4 - c[CFG.SPEED]), direction: c[CFG.DIRECTION] ? 1 : 0, random: c[CFG.RANDOM] !== 0, color: rgbToHex([...c.subarray(CFG.COLOR, CFG.COLOR + 3)]) };
+}
+// Alvásból ébredés vagy elakadás után magától újra próbálkozik, amíg te nem választottad le.
+let retryTimer = null;
+function retryLater() {
+  clearInterval(retryTimer);
+  retryTimer = setInterval(async () => {
+    if (kb) { clearInterval(retryTimer); return; }
+    try { const d = await knownDevice(); if (d) await attach(d); } catch { /* még nem elérhető, később újra */ }
+  }, 4000);
 }
 async function dropDevice(message) {
   const old = kb;
+  if (!old) return;
   kb = null; liveOn = false;
+  if (message) retryLater();
   await old?.close().catch(() => {});
   if (message) toast(message, true);
   buildBoard(); render(); setStatus();
 }
 $('connect').onclick = guard(async () => {
+  clearInterval(retryTimer);
   if (kb) {
     busy = true;
     try { if (liveOn) await kb.endLive(); } finally { busy = false; }
@@ -310,17 +332,19 @@ $('connect').onclick = guard(async () => {
   const [device] = await navigator.hid.requestDevice({ filters: [{ vendorId: VENDOR_ID, usagePage: USAGE_PAGE }] });
   if (device) await attach(device);
 });
-const autoAttach = guard(async () => {
-  const device = (await navigator.hid.getDevices()).find((d) => d.vendorId === VENDOR_ID && (d.collections ?? []).some((c) => c.usagePage === USAGE_PAGE));
-  if (device) await attach(device);
-});
+const knownDevice = async () => (await navigator.hid.getDevices()).find((d) => d.vendorId === VENDOR_ID && (d.collections ?? []).some((c) => c.usagePage === USAGE_PAGE));
+const autoAttach = async () => {
+  try { const device = await knownDevice(); if (device) await attach(device); } catch (e) { fail(e); retryLater(); }
+};
 navigator.hid?.addEventListener('disconnect', (e) => { if (kb?.device === e.device) dropDevice('A billentyűzet lecsatlakozott.'); });
 navigator.hid?.addEventListener('connect', () => setTimeout(autoAttach, 400));
 
 // Egy tartós írás idejére megállítja az élő képkockákat.
 async function withKeyboard(job, done) {
   if (!kb) { toast('Előbb csatlakoztasd a billentyűzetet.', true); return false; }
-  if (busy) return false;
+  for (let i = 0; busy && i < 60; i++) await new Promise((done) => setTimeout(done, 50)); // előbb befejezi az előző mentést
+  if (!kb) return false;
+  if (busy) { toast('A billentyűzet még az előző mentésen dolgozik. Próbáld újra.', true); return false; }
   busy = true;
   try {
     if (liveOn) { liveOn = false; await kb.endLive(); }
@@ -331,11 +355,12 @@ async function withKeyboard(job, done) {
 }
 let hwTimer;
 function hwChanged() {
+  state.hwChanged = !kb; // billentyűzet nélkül állítottad: csatlakozáskor kerül fel
   persist();
   clearTimeout(hwTimer);
   if (!kb) return;
   hwTimer = setTimeout(async () => {
-    if (busy) return hwChanged();
+    if (!kb || busy) return hwChanged();
     const w = profile().hw;
     if (profile().light !== 'hw') return undefined;
     const next = [w.mode, w.brightness, 4 - w.speed, w.direction, w.random ? 255 : 0, ...hexToRgb(w.color)];
@@ -346,22 +371,32 @@ function hwChanged() {
 
 /* ---------- Nézetek ---------- */
 const VIEWS = { light: 'Fények', keys: 'Kiosztás', macros: 'Makrók', auto: 'Automatika', extras: 'Extrák', settings: 'Beállítások' };
+const ICONS = {
+  light: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>', keys: '<rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h.01M12 10h.01M17 10h.01M8 14h8"/>',
+  macros: '<path d="M8 5v14l11-7z"/>', auto: '<path d="M4 8h11l-3-3M20 16H9l3 3"/>', extras: '<path d="M12 4l2.3 5 5.2.6-3.9 3.6 1.1 5.3L12 15.8 7.3 18.5l1.1-5.3L4.5 9.6 9.7 9z"/>', settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+};
+const icon = (id) => { const t = document.createElement('template'); t.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[id]}</svg>`; return t.content.firstChild; };
 const HINTS = {
   hw: 'Ezek az effektek a billentyűzetben futnak, a program nélkül is megmaradnak. A rajz csak közelítés.',
-  paint: 'Kattints vagy húzd végig az egeret a billentyűkön. Jobb gombbal törölsz.',
+  paint: 'Kattints vagy húzd végig az egeret a billentyűkön. Jobb gombbal törölsz. A program nélkül csak mentés után marad meg.',
   live: desktop ? 'Az élő effekt addig fut, amíg a Kopogó fut, a háttérben is. Utána visszatér a billentyűzet saját fénye.' : 'Az élő effekt addig fut, amíg ez az ablak nyitva van. Utána visszatér a billentyűzet saját fénye.',
   keys: 'Válaszd ki a billentyűt vagy a tekerőt, amelyiknek más feladatot adnál.',
   macros: 'A makrókat a Kiosztás fülön rendelheted billentyűhöz.', auto: '', extras: '', settings: '',
 };
+// Újrarajzolás után a fókusz ugyanarra a vezérlőre kerül vissza, így billentyűzetről is kezelhető marad.
+const focusName = (el) => `${el.tagName}|${el.getAttribute('aria-label') ?? el.textContent}`;
 function render() {
+  const focused = document.activeElement?.closest?.('#panel, #views') ? focusName(document.activeElement) : null;
   const p = profile();
+  clearTiles();
   $('profile').replaceChildren(...state.profiles.map((x) => h('option', { value: x.id, selected: x.id === p.id }, x.name)));
   $('profile-delete').disabled = state.profiles.length < 2;
-  $('views').replaceChildren(...Object.entries(VIEWS).map(([id, name]) => h('button', { class: 'cap', pressed: id === view, onclick: () => { stopRecording(); extras.endGame(); view = id; render(); } }, name)));
+  $('views').replaceChildren(...Object.entries(VIEWS).map(([id, name]) => h('button', { class: 'nav-item', pressed: id === view, onclick: () => { stopRecording(); extras.endGame(); view = id; render(); scrollTo(0, 0); } }, icon(id), name)));
   $('hint').textContent = HINTS[view === 'light' ? p.light : view];
   $('panel').replaceChildren(...{ light: lightPanel, keys: keysPanel, macros: macrosPanel, auto: extras.autoPanel, extras: extras.extrasPanel, settings: settingsPanel }[view]().filter(Boolean));
   drawLegends();
   syncDesktop();
+  if (focused) [...document.querySelectorAll('#panel button, #panel select, #panel input, #views button')].find((el) => focusName(el) === focused)?.focus({ preventScroll: true });
 }
 
 /* Fények */
@@ -374,17 +409,18 @@ const colorRow = (value, set) => {
 };
 function lightPanel() {
   const p = profile();
-  const tabs = h('div', { class: 'choices', role: 'group', 'aria-label': 'Fény típusa' }, [['hw', 'Beépített effekt'], ['paint', 'Festés'], ['live', 'Élő effekt']].map(([id, name]) => h('button', {
-    class: 'cap', pressed: p.light === id, onclick: () => { p.light = id; if (id !== 'live') stopSource(); if (id === 'hw') hwChanged(); persist(); render(); },
+  const tabs = h('div', { class: 'segments', role: 'group', 'aria-label': 'Fény típusa' }, [['hw', 'Beépített effekt'], ['paint', 'Festés'], ['live', 'Élő effekt']].map(([id, name]) => h('button', {
+    class: 'segment', pressed: p.light === id, onclick: () => { p.light = id; if (id !== 'live') stopSource(); if (id === 'hw') hwChanged(); persist(); render(); },
   }, name)));
-  return [tabs, h('div', { class: 'cols' }, ...{ hw: hwPanel, paint: paintPanel, live: livePanel }[p.light](p))];
+  return [tabs, h('div', { class: 'cols studio' }, ...{ hw: hwPanel, paint: paintPanel, live: livePanel }[p.light](p))];
 }
 function hwPanel(p) {
   const w = p.hw, m = HARDWARE_MODES.find((x) => x.id === w.mode) ?? HARDWARE_MODES[0];
   const percent = (v) => `${v * 25}%`;
   return [
-    h('div', { class: 'choices' }, HARDWARE_MODES.map((x) => h('button', { class: 'cap', pressed: x.id === w.mode, onclick: () => { w.mode = x.id; hwChanged(); render(); } }, x.name))),
-    h('div', { class: 'stack' },
+    h('div', { class: 'tiles' }, HARDWARE_MODES.map((x) => tile({ name: x.name, pressed: x.id === w.mode, onclick: () => { w.mode = x.id; hwChanged(); render(); },
+      draw: (k, t) => x.preview(k, t, { color: hexToRgb(w.color), random: w.random && !x.noRandom, sign: w.direction ? 1 : -1 }) }))),
+    h('div', { class: 'stack card' }, h('h2', {}, m.name),
       slider('Fényerő', w.brightness, [0, 4, 1], percent, (v) => { w.brightness = v; hwChanged(); }),
       m.speed && slider('Sebesség', w.speed, [0, 4, 1], (v) => `${v + 1}/5`, (v) => { w.speed = v; hwChanged(); }),
       m.dir && h('div', { class: 'row' }, 'Irány', [1, 0].map((v, i) => h('button', { class: 'cap', pressed: w.direction === v, onclick: () => { w.direction = v; hwChanged(); render(); } }, m.dir[i]))),
@@ -405,10 +441,10 @@ function paintPanel(p) {
   const gradient = (axis) => { const r = ramp([brush, second]); for (const k of keys) p.paint[k.id] = rgbToHex(r(k[axis])); persist(); };
   let second = p.paintBase;
   return [
-    h('div', { class: 'stack' }, h('h2', {}, 'Ecset'), colorRow(brush, (c) => { brush = c; }),
+    h('div', { class: 'stack card' }, h('h2', {}, 'Ecset'), colorRow(brush, (c) => { brush = c; }),
       h('div', { class: 'choices' }, Object.entries(GROUPS).filter(([, ids]) => ids().some((id) => has.has(id))).map(([name, ids]) => h('button', { class: 'cap', onclick: () => { ids().filter((id) => has.has(id)).forEach((id) => { p.paint[id] = brush; }); persist(); } }, name))),
       h('p', { class: 'soft' }, 'A gombok az egész csoportot az ecset színére festik.')),
-    h('div', { class: 'stack' },
+    h('div', { class: 'stack card' }, h('h2', {}, 'Háttér és mentés'),
       h('label', { class: 'row' }, h('input', { type: 'color', value: p.paintBase, oninput: (e) => { p.paintBase = second = e.target.value; persist(); } }), 'Háttérszín a festetlen billentyűkhöz'),
       h('div', { class: 'row' }, h('button', { class: 'cap', onclick: () => gradient('x') }, 'Átmenet balról jobbra'), h('button', { class: 'cap', onclick: () => gradient('y') }, 'Átmenet fentről le')),
       h('p', { class: 'soft' }, 'Az átmenet az ecset színéből a háttérszínbe tart.'),
@@ -423,21 +459,26 @@ const stripCss = (s) => `background:linear-gradient(90deg, ${s.length > 1 ? s.jo
 function livePanel(p) {
   const l = p.live, fx = LIVE_EFFECTS[l.effect] ?? LIVE_EFFECTS.aurora, set = (k) => (v) => { l[k] = v; persist(); };
   const times = (v) => `${v.toFixed(1)}×`;
-  const group = (title, test) => [h('h2', {}, title), h('div', { class: 'choices' }, Object.entries(LIVE_EFFECTS).filter(([, x]) => test(x)).map(([id, x]) => h('button', { class: 'cap', pressed: id === l.effect, onclick: () => { if (x.stops && l.effect !== id) l.stops = [...x.stops]; l.effect = id; stopSource(); persist(); render(); } }, x.name)))];
+  const group = (title, test) => [h('h2', {}, title), h('div', { class: 'tiles' }, Object.entries(LIVE_EFFECTS).filter(([, x]) => test(x)).map(([id, x], i) => {
+    const stops = x.stops && l.effect !== id ? x.stops : l.stops, set = { ...l, pal: palette(stops), ramp: ramp(stops), count: stops.length, speed: 1, scale: 1 };
+    return tile({ name: x.name, pressed: id === l.effect, offset: i * 1.7, draw: (k, t, demo) => (id === 'code' ? palette(l.stops)(Math.hypot(k.x - 0.5, k.y - 0.5) - t * 0.3) : x.fn(k, t, set, demo)),
+      onclick: () => { if (x.stops && l.effect !== id) l.stops = [...x.stops]; l.effect = id; stopSource(); persist(); render(); } });
+  }))];
   const own = (x) => x === LIVE_EFFECTS.code || x === LIVE_EFFECTS.text;
   const rowPick = (k, label) => h('label', { class: 'row' }, label, select(l[k], ROW_KINDS, (v) => { l[k] = v; persist(); render(); }));
   return [
-    h('div', { class: 'stack' },
+    h('div', { class: 'stack wide' },
+      group('Jelenetek', (x) => x.scene),
       h('h2', {}, 'Kész hangulatok'),
       h('div', { class: 'choices' }, extras.moods.map(([name, mood]) => h('button', { class: 'cap', onclick: () => extras.applyMood(mood) }, h('i', { class: 'dot', style: stripCss(mood.stops) }), name)), h('button', { class: 'cap strong', onclick: extras.surprise }, 'Lepj meg')),
-      group('Jelenetek', (x) => x.scene), group('Mozgó effektek', (x) => !x.reactive && !x.needs && !own(x)), group('Leütésre reagál', (x) => x.reactive && !x.scene), group('Külső forrás', (x) => x.needs), group('Saját', own)),
-    h('div', { class: 'stack' },
+      group('Mozgó effektek', (x) => !x.reactive && !x.needs && !own(x)), group('Leütésre reagál', (x) => x.reactive && !x.scene), group('Külső forrás', (x) => x.needs), group('Saját', own)),
+    h('div', { class: 'stack card' },
       h('h2', {}, fx.name),
       h('p', { class: 'soft' }, fx.hint),
       fx.needs && h('div', { class: 'row' }, source ? h('button', { class: 'cap', onclick: () => { stopSource(); render(); } }, 'Megosztás leállítása')
         : (fx.needs === 'screen' ? [['screen', 'Képernyő megosztása']] : [['system', 'A gépen szóló hang'], ['mic', 'Mikrofon']]).map(([k, name]) => h('button', { class: 'cap strong', onclick: guard(() => startSource(k)) }, name))),
       fx.needs === 'audio' && source && h('div', { class: 'meter' }, h('meter', { id: 'music-level', min: 0, max: 1, value: 0, 'aria-label': 'Bejövő hang' }), h('p', { class: 'soft' }, source.kind === 'mic' ? 'Bejövő hang a mikrofonból.' : `Bejövő hang innen: ${outputName || 'a gép hangkimenete'}. Ha a sáv nem mozog, itt nem szól semmi.`)),
-      fx.scene && h('button', { class: 'cap', onclick: () => extras.playScene(l.effect) }, 'Lejátszás hanggal'),
+      fx.scene && h('button', { class: 'cap strong', onclick: () => extras.playScene(l.effect) }, 'Lejátszás hanggal'),
       fx.reactive && !native() && h('p', { class: 'soft' }, 'Böngészőben csak az ebben az ablakban leütött billentyűkre reagál. A telepített program minden leütést észrevesz.'),
       fx.needs === 'screen' && displays.length > 1 && h('label', { class: 'row' }, 'Melyik képernyő', select(state.display ?? displays.find((d) => d.primary)?.id, displays.map((d) => [d.id, d.name]), (v) => { state.display = Number(v); desktop.useDisplay(state.display); stopSource(); persist(); render(); })),
       l.effect === 'text' && h('label', { class: 'row' }, 'Felirat', h('input', { type: 'text', maxlength: 80, value: l.text, oninput: (e) => { l.text = e.target.value || ' '; persist(); } })),
@@ -454,7 +495,7 @@ function livePanel(p) {
       fx.uses.includes('angle') && slider('Irány', l.angle, [0, 360, 5], (v) => `${v}°`, set('angle')),
       slider('Fényerő', l.bright, [0, 100, 5], (v) => `${v}%`, set('bright')),
       h('h2', {}, 'Rétegek az effekt fölött'),
-      h('div', { class: 'row' }, 'Leütésre', select(l.second, [['none', 'Semmi'], ...Object.entries(LIVE_EFFECTS).filter(([id, x]) => x.reactive && id !== 'heat').map(([id, x]) => [id, x.name])], (v) => { l.second = v; persist(); render(); }, { 'aria-label': 'Leütésre' }), l.second !== 'none' && h('input', { type: 'color', value: l.topColor, 'aria-label': 'Leütés színe', oninput: (e) => { l.topColor = e.target.value; persist(); } })),
+      h('div', { class: 'row' }, 'Leütésre', select(l.second, [['none', 'Semmi'], ...Object.entries(LIVE_EFFECTS).filter(([id, x]) => x.reactive && id !== 'heat' && (!x.scene || x.layer)).map(([id, x]) => [id, x.name])], (v) => { l.second = v; persist(); render(); }, { 'aria-label': 'Leütésre' }), l.second !== 'none' && h('input', { type: 'color', value: l.topColor, 'aria-label': 'Leütés színe', oninput: (e) => { l.topColor = e.target.value; persist(); } })),
       h('div', { class: 'row' }, rowPick('rowF', 'F-sor'), rowPick('rowN', 'Számsor'), (l.rowF !== 'none' || l.rowN !== 'none') && h('input', { type: 'color', value: l.rowColor, 'aria-label': 'Kijelző színe', oninput: (e) => { l.rowColor = e.target.value; persist(); } })),
       ['cpu', 'ram'].some((x) => [l.rowF, l.rowN].includes(x)) && !desktop && h('p', { class: 'soft' }, 'A processzor és a memória terhelését csak a telepített program látja.'),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: l.caps, onchange: (e) => { l.caps = e.target.checked; persist(); render(); } }), 'A Caps Lock pirosan világítson, ha be van kapcsolva'),
@@ -485,14 +526,14 @@ const canPaint = () => view === 'light' && profile().light === 'paint';
 $('plate').addEventListener('pointerdown', (e) => { if (!canPaint() || !e.target.closest('.key')) return; e.target.releasePointerCapture?.(e.pointerId); painting = e.button === 2 ? 'erase' : 'draw'; dab(keyAt(e)); });
 addEventListener('pointermove', (e) => { if (painting) dab(keyAt(e)); });
 addEventListener('pointerup', () => { if (painting) { painting = null; persist(); } });
-addEventListener('pointercancel', () => { painting = null; });
+addEventListener('pointercancel', () => { if (painting) { painting = null; persist(); } });
 $('plate').addEventListener('contextmenu', (e) => { if (canPaint()) e.preventDefault(); });
 $('plate').addEventListener('click', (e) => {
   const el = e.target.closest('[data-id]');
   if (!el) return;
   if (extras.game) { extras.game.press(Number(el.dataset.id), performance.now()); return; }
   if (canPaint() && e.detail === 0) { profile().paint[el.dataset.id] = brush; persist(); } // billentyűzetről
-  if (view === 'keys') { selected = Number(el.dataset.id); render(); }
+  if (view === 'keys') { capturing = null; selected = Number(el.dataset.id); render(); }
 });
 
 /* Kiosztás */
@@ -500,13 +541,13 @@ const actionKind = (a) => (!a ? 'factory' : a.type === 'raw' ? 'media' : a.type)
 function keysPanel() {
   const p = profile(), count = Object.keys(p.keymap).length, dirtyKeys = isDirty();
   const foot = h('div', { class: 'pending' },
-    h('button', { class: 'cap strong', onclick: uploadKeys }, 'Feltöltés a billentyűzetre'),
+    h('button', { class: 'cap strong', onclick: () => uploadKeys() }, 'Feltöltés a billentyűzetre'),
     h('button', { class: 'cap', disabled: !count, onclick: async () => { if (await ask({ title: 'Minden billentyű gyári legyen?', text: 'A profil összes átállított billentyűje visszaáll. A makrók megmaradnak.', ok: 'Visszaállítás' })) { p.keymap = {}; keysChanged(); } } }, 'Minden gyári'),
     h('span', {}, count ? `${count} átállított billentyű${dirtyKeys ? ', még nincs feltöltve' : ''}` : dirtyKeys ? 'A gyári kiosztás még nincs feltöltve' : 'Minden billentyű gyári'));
   if (selected === null) return [h('p', { class: 'soft' }, 'Még nincs kiválasztva billentyű.'), foot];
   if (selected === 110) return [h('h2', {}, 'Fn'), h('p', { class: 'soft' }, 'Az Fn billentyű nem állítható át: a fény- és médiakombinációk nélküle nem működnének.'), foot];
   const a = p.keymap[selected], kind = actionKind(a);
-  const put = (action) => { if (action) p.keymap[selected] = action; else delete p.keymap[selected]; keysChanged(); };
+  const id0 = selected, put = (action) => { if (action) p.keymap[id0] = action; else delete p.keymap[id0]; keysChanged(); };
   const kinds = [['factory', 'Gyári', () => null], ['key', 'Billentyű vagy kombináció', () => ({ type: 'key', usage: codeUsage(FACTORY_CODES[selected]) ?? 0x04, mods: 0 })], ['media', 'Média és rendszer', () => ({ type: 'raw', code: MEDIA[0][2] })],
     ['macro', 'Makró', () => (p.macros[0] ? { type: 'macro', macro: p.macros[0].id, mode: 'once', count: 2 } : undefined)], ['smart', 'Okos billentyű', () => (desktop ? { type: 'smart', do: 'open', value: '', trusted: true } : null)], ['off', 'Kikapcsolva', () => ({ type: 'off' })]];
   const name = $('plate').querySelector(`[data-id="${selected}"]`)?.dataset.name ?? factoryName(selected);
@@ -591,14 +632,14 @@ function macrosPanel() {
   const m = p.macros.find((x) => x.id === macroId);
   const add = async () => { const name = await ask({ title: 'Új makró', input: `Makró ${p.macros.length + 1}`, ok: 'Létrehozás' }); if (name) { const x = newMacro(name); p.macros.push(x); macroId = x.id; persist(); render(); } };
   const capacity = kb?.macroCapacity ?? 2048, used = macroBytes(p.macros);
-  const list = h('div', { class: 'stack' },
+  const list = h('div', { class: 'stack card' },
     p.macros.length ? h('div', { class: 'choices' }, p.macros.map((x) => h('button', { class: 'cap', pressed: x.id === macroId, onclick: () => { stopRecording(); macroId = x.id; render(); } }, x.name))) : h('p', { class: 'soft' }, 'Vegyél fel egy billentyűsorozatot, vagy írj be egy szöveget, és egyetlen gombbal lejátszhatod.'),
     h('button', { class: p.macros.length ? 'cap' : 'cap strong', onclick: add }, 'Új makró'),
     h('div', { class: 'meter' }, h('meter', { min: 0, max: capacity, value: used, 'aria-label': 'Makrómemória' }), h('p', { class: used > capacity ? 'error' : 'soft' }, `${used} / ${capacity} bájt a makrómemóriából`)));
   if (!m) return [h('div', { class: 'cols' }, list)];
   const change = () => { persist(); render(); };
   const text = h('textarea', { rows: 2, maxlength: 400, 'aria-label': 'Beírandó szöveg', placeholder: 'Például: Üdvözlettel, Anna' });
-  const editor = h('div', { class: 'stack' },
+  const editor = h('div', { class: 'stack card' },
     h('div', { class: 'row' }, h('h2', {}, m.name),
       h('button', { class: 'quiet', onclick: async () => { const n = await ask({ title: 'Makró átnevezése', input: m.name, ok: 'Átnevezés' }); if (n) { m.name = n; change(); } } }, 'Átnevezés'),
       h('button', { class: 'quiet', onclick: async () => {
@@ -636,7 +677,7 @@ function settingsPanel() {
   return [
     !kb && h('p', { class: 'soft' }, 'A billentyűzet saját beállításai csatlakozás után módosíthatók.'),
     h('div', { class: 'cols' },
-      h('div', {}, h('h2', {}, 'Billentyűzet'),
+      h('div', { class: 'card' }, h('h2', {}, 'Billentyűzet'),
         setting('Windows billentyű zárolása', 'Játék közben nem dob ki a Start menü.', toggle(CFG.WIN_LOCK, 'Windows billentyű zárolása')),
         setting('WASD és nyilak cseréje', 'A két csoport helyet cserél.', toggle(CFG.WASD_SWAP, 'WASD és nyilak cseréje')),
         setting('Korlátlan egyidejű leütés', 'Akárhány billentyű egyszerre lenyomható (NKRO).', toggle(CFG.NKEY, 'Korlátlan egyidejű leütés')),
@@ -647,7 +688,7 @@ function settingsPanel() {
           if (kb) { profile().light = 'hw'; adoptConfig(); persist(); }
           render();
         } }, 'Visszaállítás'))),
-      h('div', {}, h('h2', {}, 'Program'),
+      h('div', { class: 'card' }, h('h2', {}, 'Program'),
         setting('Modell', kb ? 'A csatlakoztatott billentyűzethez tartozik.' : 'Ezt a modellt rajzolja ki próbamódban.', select(m.model, Object.entries(MODELS).map(([id, x]) => [id, x.name]), (v) => setModel({ ...m, model: v }), { 'aria-label': 'Modell' })),
         setting('Enter formája', 'Ezen múlik, hány billentyű van az Enter és a bal Shift mellett.', select(m.layout, [['ansi', 'Lapos (US)'], ['iso', 'Magas (európai)']].filter(([l]) => MODELS[m.model][l]), (v) => setModel({ ...m, layout: v }), { 'aria-label': 'Enter formája' })),
         setting('Feliratok nyelve', 'A rajz feliratai, és a szövegből készülő makrók kiosztása.', select(state.legend, Object.entries(LEGENDS).map(([id, x]) => [id, x.name]), (v) => { state.legend = v; persist(); render(); }, { 'aria-label': 'Feliratok nyelve' })),
@@ -660,10 +701,33 @@ function settingsPanel() {
           const p = cleanProfile(raw); state.profiles.push(p); refreshSlots(); switchProfile(p.id); toast(`${p.name} betöltve`);
         }) }); f.click(); } }, 'Importálás')),
         setting('Hibakeresési adatok', 'Ha valami nem működik, másold ki és küldd el Claude-nak. Leütést nem tartalmaz.', h('button', { class: 'cap', disabled: !kb, onclick: guard(async () => { await navigator.clipboard.writeText(diagnostics()); toast('Vágólapra másolva'); }) }, 'Másolás')))),
+    releasesCard(),
   ];
 }
+/* Kiadások követése */
+let releases = null, releaseError = '';
+const latest = () => releases?.find((x) => x.ready && newer(x.version, VERSION));
+const openPage = (url) => (desktop ? desktop.open(url).catch(fail) : window.open(url, '_blank', 'noopener'));
+async function loadReleases(quiet) {
+  try { releases = await fetchReleases(); releaseError = ''; } catch (e) { releaseError = navigator.onLine === false ? 'Nincs internetkapcsolat.' : /^[AN] /.test(e.message) ? e.message : 'A kiadások listája most nem érhető el.'; }
+  const fresh = latest(), badge = $('update');
+  badge.hidden = !fresh;
+  if (fresh) badge.textContent = `Megjelent a ${fresh.version}`;
+  if (view === 'settings' && !(quiet && document.activeElement?.matches('input, select, textarea'))) render();
+}
+$('update').onclick = () => { stopRecording(); extras.endGame(); view = 'settings'; render(); document.querySelector('.releases')?.scrollIntoView({ block: 'center' }); };
+function releasesCard() {
+  return h('div', { class: 'card releases' }, h('h2', {}, 'Változatok'),
+    h('p', {}, `Ez a ${VERSION} változat.`, releases && (latest() ? ` A legújabb a ${latest().version}.` : ' Nincs ennél újabb.')),
+    h('div', { class: 'row' }, h('button', { class: 'cap', onclick: () => loadReleases() }, 'Keresés most'), h('button', { class: 'cap', onclick: () => openPage(RELEASES_URL) }, 'Megnyitás a GitHubon'),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: state.updates, onchange: (e) => { state.updates = e.target.checked; persist(); } }), 'Indításkor nézze meg, van-e újabb')),
+    h('p', { class: 'soft' }, 'Magától soha nem tölt le és nem telepít semmit.'),
+    releaseError && h('p', { class: 'error' }, releaseError),
+    releases?.map((x) => h('details', { open: x === releases[0] }, h('summary', {}, h('b', {}, x.version), h('span', { class: 'soft' }, x.date), x.version === VERSION && h('span', {}, 'ez fut most'), newer(x.version, VERSION) && h('span', { class: 'new' }, 'új')),
+      h('ul', {}, x.notes.map((n) => h('li', {}, n))), h('button', { class: 'quiet', onclick: () => openPage(x.url) }, `A ${x.version} oldala`))));
+}
 const hexDump = (a) => [...a].map((v) => v.toString(16).padStart(2, '0')).join('');
-const diagnostics = () => JSON.stringify({ pid: kb.device.productId.toString(16), nev: kb.device.productName, caps: hexDump(kb.caps), profil: kb.profile, konfig: hexDump(kb.config), kiosztas: hexDump(kb.factoryMap), ledek: hexDump(kb.ledMap), helyek: posOf.size, billentyuk: keys.length }, null, 1);
+const diagnostics = () => JSON.stringify({ valtozat: VERSION, pid: kb.device.productId.toString(16), nev: kb.device.productName, caps: hexDump(kb.caps), profil: kb.profile, konfig: hexDump(kb.config), kiosztas: hexDump(kb.factoryMap), ledek: hexDump(kb.ledMap), helyek: posOf.size, billentyuk: keys.length }, null, 1);
 
 /* ---------- Profilok és billentyűleütések ---------- */
 function switchProfile(id, auto = false) {
@@ -674,16 +738,18 @@ function switchProfile(id, auto = false) {
 }
 $('profile').onchange = (e) => switchProfile(e.target.value);
 $('profile-new').onclick = async () => {
-  const name = await ask({ title: 'Új profil', text: 'A mostani profil másolataként indul.', input: 'Új profil', ok: 'Létrehozás' });
-  if (name) { const p = { ...structuredClone(profile()), id: newProfile('').id, name }; state.profiles.push(p); switchProfile(p.id); }
+  const from = profile(), name = await ask({ title: 'Új profil', text: 'A mostani profil másolataként indul.', input: 'Új profil', ok: 'Létrehozás' });
+  if (name) { const p = { ...structuredClone(from), id: newProfile('').id, name }; state.profiles.push(p); switchProfile(p.id); }
 };
-$('profile-rename').onclick = async () => { const n = await ask({ title: 'Profil átnevezése', input: profile().name, ok: 'Átnevezés' }); if (n) { profile().name = n; persist(); render(); } };
+$('profile-rename').onclick = async () => { const p = profile(), n = await ask({ title: 'Profil átnevezése', input: p.name, ok: 'Átnevezés' }); if (n) { p.name = n; persist(); render(); } };
 $('profile-delete').onclick = async () => {
-  if (!await ask({ title: `Törlöd ezt: ${profile().name}?`, text: 'A profil fényei, kiosztása és makrói elvesznek. Ha később kellhet, előbb exportáld.', ok: 'Törlés' })) return;
-  state.profiles = state.profiles.filter((p) => p.id !== state.current);
+  const gone = profile(); // közben az automatika is válthat profilt
+  if (!await ask({ title: `Törlöd ezt: ${gone.name}?`, text: 'A profil fényei, kiosztása és makrói elvesznek. Ha később kellhet, előbb exportáld.', ok: 'Törlés' })) return;
+  state.profiles = state.profiles.filter((p) => p !== gone);
+  if (returnTo === gone.id) returnTo = null;
   state.auto.rules = state.auto.rules.filter((r) => state.profiles.some((p) => p.id === r.profile));
   refreshSlots();
-  switchProfile(state.profiles[0].id);
+  if (state.current === gone.id) switchProfile(state.profiles[0].id); else { persist(); render(); }
 };
 function onKey(e) {
   if (capturing) { e.preventDefault(); capturing(e); return; }
@@ -717,7 +783,7 @@ function keyDown(usage) {
   extras.keySound(usage, k?.x ?? 0.5);
   if (!k) return;
   const at = performance.now() / 1000;
-  input.hits = [...input.hits.slice(-11), { x: k.x, v: k.v, at, tone: Math.random() }];
+  input.hits = [...input.hits.slice(-11), { id: k.id, x: k.x, v: k.v, at, tone: Math.random() }];
   input.last.set(k.id, at);
   for (const o of keys) { const d = Math.hypot(o.x - k.x, o.v - k.v); if (d < 0.09) input.heat.set(o.id, Math.min(1, (input.heat.get(o.id) ?? 0) + 0.22 * (1 - d / 0.09))); }
 }
@@ -795,3 +861,4 @@ checkOutput().then(() => source && render()).catch(() => {});
 refreshSlots(); buildBoard(); render(); setStatus();
 if (desktop) startDesktop().catch(fail);
 if (navigator.hid) autoAttach();
+if (state.updates) setTimeout(() => loadReleases(true), 2500);

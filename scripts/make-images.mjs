@@ -17,7 +17,7 @@ const open = async (width, height, scale = 1) => {
 const click = (page, name) => page.getByRole('button', { name, exact: true }).click();
 
 async function film(name, prepare, seconds) {
-  const page = await open(900, 900), dir = await mkdtemp(path.join(tmpdir(), 'kopogo-')), step = 60;
+  const page = await open(1100, 900), dir = await mkdtemp(path.join(tmpdir(), 'kopogo-')), step = 80;
   await click(page, 'Élő effekt'); await prepare(page);
   await page.evaluate(() => scrollTo(0, 0));
   const box = await page.locator('#board').boundingBox(), clip = { x: box.x - 20, y: box.y - 16, width: box.width + 40, height: box.height + 32 };
@@ -26,7 +26,7 @@ async function film(name, prepare, seconds) {
     await page.waitForTimeout(90); // az órajelet adó háttérszál valós időben jár
     await page.screenshot({ path: path.join(dir, `${String(i).padStart(3, '0')}.png`), clip });
   }
-  execFileSync('ffmpeg', ['-v', 'error', '-y', '-framerate', String(1000 / step), '-i', path.join(dir, '%03d.png'), '-vf', 'scale=720:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128[p];[b][p]paletteuse=dither=bayer:bayer_scale=4', `docs/images/${name}.gif`]);
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-framerate', String(1000 / step), '-i', path.join(dir, '%03d.png'), '-vf', 'scale=600:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=bayer:bayer_scale=4', `docs/images/${name}.gif`]);
   await rm(dir, { recursive: true });
   await page.close();
 }
@@ -37,10 +37,12 @@ async function still(name, prepare) {
   await page.screenshot({ path: `docs/images/${name}.png` });
   await page.close();
 }
-await Promise.all([
-  film('tankloves', async (p) => { await click(p, 'Tanklövés'); await click(p, 'Lejátszás hanggal'); }, 4.38),
-  film('robbanas', async (p) => { await click(p, 'Robbanás'); await click(p, 'Lejátszás hanggal'); }, 2.28),
-  still('fenyek', async (p) => { await click(p, 'Élő effekt'); await click(p, 'Neonváros'); }),
-  still('kiosztas', async (p) => { await click(p, 'Élő effekt'); await click(p, 'Naplemente'); await click(p, 'Kiosztás'); await p.locator('.key[data-id="63"]').click(); await click(p, 'Billentyű vagy kombináció'); }),
-]);
+const only = process.argv[2]?.split(',');
+const scene = (name, title, seconds) => [name, () => film(name, async (p) => { await click(p, title); await click(p, 'Lejátszás hanggal'); }, seconds)];
+const jobs = [
+  scene('tankloves', 'Tanklövés', 4.38), scene('robbanas', 'Robbanás', 2.28), scene('tankparbaj', 'Tankpárbaj', 8.5), scene('legicsapas', 'Légicsapás', 5.5), scene('aknamezo', 'Aknamező', 6.9), scene('atombomba', 'Atombomba', 10.8),
+  ['fenyek', () => still('fenyek', async (p) => { await click(p, 'Élő effekt'); await click(p, 'Neonváros'); })],
+  ['kiosztas', () => still('kiosztas', async (p) => { await click(p, 'Élő effekt'); await click(p, 'Naplemente'); await click(p, 'Kiosztás'); await p.locator('.key[data-id="63"]').click(); await click(p, 'Billentyű vagy kombináció'); })],
+];
+await Promise.all(jobs.filter(([name]) => !only || only.includes(name)).map(([, run]) => run()));
 await browser.close();

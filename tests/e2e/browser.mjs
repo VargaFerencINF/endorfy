@@ -15,6 +15,7 @@ await page.addInitScript(`${fake};
   window.dev = new Fake.FakeDevice({ productId: 0x79, model: 'thock', layout: 'iso' });
   const hid = new EventTarget(); hid.requestDevice = async () => [dev]; hid.getDevices = async () => [];
   Object.defineProperty(navigator, 'hid', { value: hid });`);
+await page.route('https://api.github.com/**', (r) => r.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: [{ tag_name: 'v99.0.0', published_at: '2027-01-02T00:00:00Z', assets: [{ name: 'a.exe' }], body: '- **Új**: próba <img src=x>\n\n### Telepítés\n- nem ez' }, { tag_name: 'v98.0.0', draft: true }, { tag_name: 'v2.2.0', published_at: '2026-12-27T00:00:00Z', assets: [], body: '- régi' }] }));
 await page.goto(pathToFileURL('dist/kopogo.html').href);
 assert.ok(await page.evaluate(() => isSecureContext));
 const shot = async (n, o) => { if (shots) await page.screenshot({ path: `${shots}/${n}.png`, ...o }); };
@@ -48,10 +49,10 @@ await wait(() => dev.live?.some((v) => v > 60));
 const rate = await page.evaluate(async () => { const f = () => dev.log.filter((l) => l.cmd === 18 && l.offset === 0).length; const a = f(); await new Promise((r) => setTimeout(r, 1000)); return f() - a; });
 console.log('Élő képkocka másodpercenként:', rate); assert.ok(rate >= 12);
 await shot('4-elo');
-await click('Saját képlet'); await page.getByLabel('Képlet').fill('hibas('); await page.locator('#formula-error').filter({ hasText: /./ }).waitFor();
-await page.getByLabel('Képlet').fill('[255, 0, x * 255]'); await wait(() => dev.live?.[(125 - 43) * 3] === 255); await shot('5-keplet');
+await click('Saját képlet'); await page.getByLabel('Képlet', { exact: true }).fill('hibas('); await page.locator('#formula-error').filter({ hasText: /./ }).waitFor();
+await page.getByLabel('Képlet', { exact: true }).fill('[255, 0, x * 255]'); await wait(() => dev.live?.[(125 - 43) * 3] === 255); await shot('5-keplet');
 
-for (const n of ['Tanklövés', 'Robbanás', 'Tankcsata', 'Óceán', 'Lávalámpa', 'Mátrix', 'Tűzijáték', 'Pásztázó', 'Szívverés', 'Diszkó', 'Futó felirat', 'Felhevülés', 'Kereszt', 'Szikrák', 'Hanglüktetés', 'Lepj meg', 'Tábortűz']) { await click(n); await page.waitForTimeout(90); }
+for (const n of ['Tankpárbaj', 'Légicsapás', 'Aknamező', 'Atombomba', 'Tanklövés', 'Robbanás', 'Tankcsata', 'Óceán', 'Lávalámpa', 'Mátrix', 'Tűzijáték', 'Pásztázó', 'Szívverés', 'Diszkó', 'Futó felirat', 'Felhevülés', 'Kereszt', 'Szikrák', 'Hanglüktetés', 'Lepj meg', 'Tábortűz']) { await click(n); await page.waitForTimeout(90); }
 await click('Futó felirat'); await page.waitForTimeout(4200); await shot('10-felirat');
 await click('Robbanás'); await page.waitForTimeout(2500); await click('Lejátszás hanggal'); await page.waitForFunction(() => dev.live.filter((v) => v > 90).length > 150, null, { timeout: 4000 }); // a villanás szinte mindenhol fehér
 await page.waitForTimeout(2500);
@@ -90,7 +91,11 @@ assert.deepEqual(await dev(() => [15, 104].map((p) => [...dev.keymap.subarray(p 
 assert.deepEqual(await dev(() => [...dev.macros.subarray(0, 2), dev.macros[4]]), [0xaa, 0x55, 1]);
 
 await click('Beállítások'); await page.getByLabel('Windows billentyű zárolása').check(); await wait(() => dev.config[0x15] === 1);
+await page.getByText('Megjelent a 99.0.0').click(); await page.getByText('Új: próba <img src=x>').waitFor(); assert.equal(await page.locator('.releases details').count(), 2);
 await shot('8-beallitasok', { fullPage: true });
+// Alvásból ébredés: a billentyűzet egyszer elakad, aztán magától visszajön
+await page.evaluate(() => { dev.collections = [{ usagePage: 0xff1c }]; navigator.hid.getDevices = async () => [dev]; const send = dev.sendReport; dev.sendReport = async () => { throw new Error('elaludt'); }; setTimeout(() => { dev.sendReport = send; }, 1500); });
+await page.getByText('Nincs billentyűzet, próbamód').waitFor(); await page.getByText('Thock csatlakoztatva').waitFor({ timeout: 12000 });
 await page.reload(); await page.waitForTimeout(200); await click('Kiosztás');
 assert.equal(await page.locator('.key.changed').count(), 2, 'újratöltés után is megvan a profil');
 await page.setViewportSize({ width: 390, height: 800 }); await page.waitForTimeout(150);

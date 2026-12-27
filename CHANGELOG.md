@@ -1,5 +1,22 @@
 # Változások
 
+## 2.3.0 (2026-12-27)
+
+- **Tankpárbaj**: két tank lő egymásra a billentyűzet két széléről, a vesztes felrobban.
+- **Légicsapás**: egy bombázó végigrepül, és sorban ledobja a bombáit. Gépelés közben minden leütésre is hull egy.
+- **Aknamező**: a pirosan pislogó billentyűk aknák. Ha rálépsz egyre, láncban viszi a szomszédait is.
+- **Atombomba**: sziréna, visszaszámlálás, vakító villanás és gombafelhő. Az időzítő végére is beállítható.
+- Mind a négy hanggal is lejátszható, és okos billentyűhöz rendelhető.
+- **Új felület**: oldalsó menü, nagyobb billentyűzet, és minden effekthez élő mini-előnézet.
+- **Változatok követése**: a program jelzi, ha új kiadás jelent meg, és a Beállításokban felsorolja a változásokat. Magától nem tölt le semmit.
+- Javítva: alvásból ébredés vagy elakadás után a billentyűzet magától visszacsatlakozik.
+- Javítva: a festett profil más fülön és automatikus váltásnál is látszik.
+- Javítva: a billentyűzet nélkül beállított effekt csatlakozáskor nem veszik el.
+- Javítva: gyors effektváltásnál a hang- vagy képernyőfigyelés nem ragad be.
+- Javítva: két gyors mentés közül a második nem vész el.
+- Javítva: leütéssel beállításkor nem kerülhet a kód másik billentyűre, és törléskor nem törlődhet rossz profil.
+- Javítva: kattintás után a billentyűzetről vezérelt fókusz a helyén marad.
+
 ## 2.2.0 (2026-12-27)
 
 - **Zenevillogás**: a gépen éppen szóló zenére villog a billentyűzet. Felismeri az ütemet, halk zenénél is működik, és követi, ha másik hangkimenetre váltasz.

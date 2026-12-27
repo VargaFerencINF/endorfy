@@ -4,9 +4,11 @@ Saját vezérlőprogram Endorfy vezetékes billentyűzetekhez: Omnis, Thock, Tho
 
 **[A legújabb változat letöltése](https://github.com/VargaFerencINF/endorfy/releases/latest)**
 
-![Tanklövés a billentyűzeten](docs/images/tankloves.gif)
-
-![Robbanás a billentyűzeten](docs/images/robbanas.gif)
+| | |
+| --- | --- |
+| ![Tankpárbaj](docs/images/tankparbaj.gif) | ![Atombomba](docs/images/atombomba.gif) |
+| ![Légicsapás](docs/images/legicsapas.gif) | ![Aknamező](docs/images/aknamezo.gif) |
+| ![Tanklövés](docs/images/tankloves.gif) | ![Robbanás](docs/images/robbanas.gif) |
 
 ## Telepítés
 
@@ -30,7 +32,7 @@ Telepítés nélkül is kipróbálhatod: töltsd le a `kopogo.html` fájlt, és 
 
 A beépített effektek, a mentett festés, a feltöltött kiosztás és a makrók a billentyűzetben maradnak, a program nélkül is működnek.
 
-A program a leütéseket nem naplózza és nem küldi sehová. A statisztika külön bekapcsolható, és csak darabszámot tárol.
+A program a leütéseket nem naplózza és nem küldi sehová. Az internetet egyetlen dologra használja: megnézi a GitHub nyilvános listáján, van-e új kiadás. Ez a Beállításokban kikapcsolható. A statisztika külön bekapcsolható, és csak darabszámot tárol.
 
 ![Fények](docs/images/fenyek.png)
 

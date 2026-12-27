@@ -9,7 +9,7 @@ const font = async (family, dir, weight) => (await Promise.all([['latin-ext', 'U
 
 const style = await readFile('src/app/style.css', 'utf8');
 const fonts = (await Promise.all([font('Barlow', 'barlow', 500), font('Barlow', 'barlow', 600), font('Barlow Semi Condensed', 'barlow-semi-condensed', 600)])).join('');
-const js = await build({ entryPoints: ['src/app/main.js'], bundle: true, write: false, format: 'iife', target: 'chrome110', minify: true, charset: 'utf8' });
+const js = await build({ entryPoints: ['src/app/main.js'], bundle: true, write: false, define: { APP_VERSION: JSON.stringify(JSON.parse(await readFile('package.json', 'utf8')).version) }, format: 'iife', target: 'chrome110', minify: true, charset: 'utf8' });
 const html = (await readFile('src/app/index.html', 'utf8'))
   .replace('/*STYLE*/', () => fonts + style)
   .replace('/*SCRIPT*/', () => js.outputFiles[0].text.replaceAll('</script', '<\\/script'));

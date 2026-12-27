@@ -58,7 +58,7 @@ function cleanExtras(raw) {
     auto: { rules: (Array.isArray(a.rules) ? a.rules : []).filter((r) => typeof r?.app === 'string' && typeof r?.profile === 'string'), upload: a.upload === true, sleep: num(a.sleep, 0, 120, 0), night: { on: n.on === true, from: time(n.from, '22:00'), to: time(n.to, '07:00'), level: num(n.level, 5, 100, 30) } },
     sound: { on: s.on === true, style: Object.hasOwn(SOUND_STYLES, s.style) ? s.style : 'thock', volume: num(s.volume, 5, 100, 50), release: s.release !== false },
     stats: { on: t.on === true, total: num(t.total, 0, Infinity, 0), keys: counts(t.keys), days: counts(t.days) },
-    best: counts(raw?.best), slots: counts(raw?.slots), signal: raw?.signal === 'combo' ? 'combo' : 'f13', uploaded: raw?.uploaded ?? {}, display: raw?.display ?? null,
+    best: counts(raw?.best), slots: counts(raw?.slots), signal: raw?.signal === 'combo' ? 'combo' : 'f13', uploaded: raw?.uploaded ?? {}, display: raw?.display ?? null, timerNuke: raw?.timerNuke === true, updates: raw?.updates !== false, hwChanged: raw?.hwChanged === true,
   };
 }
 
