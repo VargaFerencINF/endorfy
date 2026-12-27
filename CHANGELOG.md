@@ -1,5 +1,13 @@
 # Változások
 
+## 2.4.1 (2026-12-27)
+
+- **Fontos javítás a G102 egérhez**: mentéskor elcsúszhatott az egér gombkiosztása, és utána nem működött a kattintás. Az írás mostantól soha nem ismétel meg adatot, hiba esetén elölről kezdi, és visszateszi az előző állapotot.
+- **Vészleállítás**: Ctrl + Alt + Shift + K. Gyári állapotba teszi az egeret és a billentyűzetet, majd kilép. A Start menüben „Kopogó visszaállítás” néven, a tálcaikonon és a Beállításokban is megvan.
+- A hibás gombkiosztást csatlakozáskor felismeri, és Enterre kijavítja.
+- Az egér mentése után meg kell erősíteni, hogy működnek a gombok. Megerősítés nélkül 15 másodperc múlva visszaáll az előző beállítás.
+- A Kopogó csak akkor veszi át az egeret, ha te csatlakoztatod, és nem engedi, amíg fut a G HUB.
+
 ## 2.4.0 (2026-12-27)
 
 - **Logitech G102 / G203 LIGHTSYNC egér**: a G HUB nélkül állítható a fénye, a DPI-fokozatai, a lekérdezési gyakorisága és mind a hat gombja.

@@ -105,9 +105,15 @@ await click('Saját élő fény'); await click('Három szín'); await wait(() =>
 await click('Beépített effekt'); await click('Hullám'); await wait(() => rat.effect?.[1] === 3);
 await page.getByLabel('2. fokozat DPI').fill('1230'); await page.getByLabel('2. fokozat DPI').press('Tab'); await click('4. fokozat törlése');
 await page.getByRole('button', { name: /^Hátsó oldalgomb/ }).click(); await click('Billentyű vagy kombináció'); await shot('17-gombok', { fullPage: true });
-await click('Mentés az egérre'); await page.getByText('Az egér naprakész.').waitFor();
+await click('Mentés az egérre'); await click('Visszaállítás'); await page.getByText('Visszaállt az előző beállítás.').waitFor(); assert.equal(await dev(() => rat.sectors.get(1)[47]), 8);
+await page.getByRole('button', { name: /^Hátsó oldalgomb/ }).click().catch(() => {}); await page.getByLabel('2. fokozat DPI').fill('1230'); await page.getByLabel('2. fokozat DPI').press('Tab'); await click('4. fokozat törlése'); if (!await page.getByRole('button', { name: 'Billentyű vagy kombináció' }).isVisible()) await page.getByRole('button', { name: /^Hátsó oldalgomb/ }).click(); await click('Billentyű vagy kombináció');
+await click('Mentés az egérre'); await click('Igen, megtartom'); await page.getByText('Az egér naprakész.').waitFor();
 assert.deepEqual(await dev(() => [...rat.sectors.get(1).subarray(3, 11), ...rat.sectors.get(1).subarray(44, 48)]), [0x90, 1, 0xe2, 4, 0x40, 6, 0, 0, 0x80, 2, 1, 6]);
 await click('Együtt a billentyűzettel'); await click('Fények'); await click('Élő effekt'); await click('Robbanás'); await page.waitForTimeout(2600); await click('Lejátszás hanggal'); await wait(() => rat.shown[2].every((v) => v > 180));
+await page.evaluate(() => { const g = navigator.hid.getDevices; navigator.hid.getDevices = async () => [...await g(), rat]; });
+await click('Beállítások');
+await page.locator('.setting', { hasText: 'Vészleállítás' }).getByRole('button').click(); await page.locator('dialog').getByRole('button', { name: 'Visszaállítás' }).click();
+await page.getByText('gyári beállításokkal működik').waitFor(); assert.ok(await dev(() => rat.clicks && rat.sectors.get(1)[47] === 8 && rat.control === 0 && dev.live === null && dev.keymap.every((v, i) => v === dev.factory[i]) && dev.config[0x15] === 0));
 await page.reload(); await page.waitForTimeout(200); await click('Kiosztás');
 assert.equal(await page.locator('.key.changed').count(), 2, 'újratöltés után is megvan a profil');
 await page.setViewportSize({ width: 390, height: 800 }); await page.waitForTimeout(150);

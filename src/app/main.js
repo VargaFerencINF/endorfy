@@ -750,6 +750,7 @@ function settingsPanel() {
           let raw; try { raw = JSON.parse(await f.files[0].text()); } catch { throw new Error('Ez a fájl nem olvasható profil.'); }
           const p = cleanProfile(raw); state.profiles.push(p); refreshSlots(); switchProfile(p.id); toast(`${p.name} betöltve`);
         }) }); f.click(); } }, 'Importálás')),
+        setting('Vészleállítás', desktop ? `Gyári állapotba teszi az egeret és a billentyűzetet, majd kilép. Bármikor, billentyűzetről is: ${PANIC_KEYS}` : 'Gyári állapotba teszi az egeret és a billentyűzetet.', h('button', { class: 'cap', onclick: async () => { if (await ask({ title: 'Visszaállítod a gyári állapotot?', text: 'Az egér gombjai, DPI-je, a billentyűzet kiosztása és fénye is gyári lesz. A profiljaid a programban megmaradnak.', ok: 'Visszaállítás' })) panic(); } }, 'Visszaállítás')),
         setting('Hibakeresési adatok', 'Ha valami nem működik, másold ki és küldd el Claude-nak. Leütést nem tartalmaz.', h('button', { class: 'cap', disabled: !kb, onclick: guard(async () => { await navigator.clipboard.writeText(diagnostics()); toast('Vágólapra másolva'); }) }, 'Másolás')))),
     releasesCard(),
   ];
@@ -899,6 +900,7 @@ async function startDesktop() {
     } else if (!rule) returnTo = null;
     if (view === 'auto' && !document.activeElement?.matches('input, select')) render();
   });
+  desktop.onPanic?.(panic);
   desktop.onQuit(async () => {
     busy = true; persist();
     await mouse.quit();
@@ -914,6 +916,36 @@ async function startDesktop() {
     fail(new Error(need === 'screen' ? 'Nem sikerült a képernyőt figyelni. Kattints a Képernyő megosztása gombra, vagy válassz másik képernyőt.' : 'Nem sikerült a gép hangját figyelni. Válassz másik hangforrást.'));
   });
   render();
+  if (prefs.reset) setTimeout(panic, 1200);
+}
+// Vészleállítás: mindkét eszköz gyári állapotba kerül, aztán a program kilép
+const PANIC_KEYS = 'Ctrl + Alt + Shift + K';
+let panicking = false;
+async function panic() {
+  if (panicking) return;
+  panicking = true;
+  const problems = [];
+  stopRecording(); extras.endGame(); stopSource();
+  const rat = await mouse.emergency(); if (rat) problems.push(rat);
+  try {
+    if (!kb) { const d = await knownDevice(); if (d) await attach(d); }
+    for (let i = 0; (busy || sending) && i < 40; i++) await new Promise((done) => setTimeout(done, 50));
+    busy = true;
+    if (kb) {
+      const id = kb.device.productId, first = state.backups[id];
+      await kb.endLive(); liveOn = false;
+      await kb.writeKeymap(new Map());
+      if (first?.profile === kb.profile) await kb.patchConfig([[0, first.config]]);
+      await kb.patchConfig([[CFG.WASD_SWAP, [0]], [CFG.WIN_LOCK, [0]]]);
+      delete state.uploaded[id];
+      await kb.close();
+    }
+  } catch (e) { problems.push(`Billentyűzet: ${e.message}`); }
+  state.hwChanged = false; persist();
+  const text = problems.length ? `Nem minden sikerült. ${problems.join(' ')} Húzd ki, és dugd vissza az eszközt.` : 'Az egér és a billentyűzet gyári beállításokkal működik.';
+  try { new Notification('Kopogó leállítva', { body: text }); } catch { /* értesítés nélkül is kilép */ }
+  if (desktop) { await new Promise((done) => setTimeout(done, 400)); desktop.quitReady(); return; }
+  kb = null; busy = false; panicking = false; buildBoard(); render(); setStatus(); toast(text, problems.length > 0);
 }
 const extras = createExtras({ state, persist, render, profile, switchProfile, stopSource, setDark, isDark: () => dark, native, ask, usageName: (u) => usageName(u, state.legend), hslHex: (...a) => rgbToHex(hsl(...a)) });
 const mouse = createMouse({ state, persist, render, fail, input, profile, refreshSlots, ask, keyEditor, slotCode: (id) => (state.slots[id] === undefined ? null : slotCode(state.slots[id], state.signal)), smartEditor: extras.smartEditor, describe: (a) => describeAction(a, [], state.legend), hearing: () => !!source?.an, audioPicker });

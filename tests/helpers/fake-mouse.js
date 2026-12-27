@@ -18,6 +18,14 @@ export class FakeMouse extends EventTarget {
     if (id !== 0x11 || data.length !== 19) throw new Error('Hibás riport');
     const [dev, feature, call, ...p] = data, fn = call >> 4, out = new Uint8Array(19); out.set([dev, feature, call]);
     this.log.push([feature, fn]);
+    if (this.dropReply?.(feature, fn)) { this.process(feature, fn, p, out); return; } // elvégzi, de a válasz elvész
+    let error = this.process(feature, fn, p, out);
+    if (error) { out.fill(0); out.set([dev, 0xff, feature, call, error]); }
+    setTimeout(() => { const e = new Event('inputreport'); e.reportId = 0x11; e.data = new DataView(out.buffer); this.dispatchEvent(e); }, 0);
+  }
+  // Működik-e a két fő gomb, ahogy az igazi egéren?
+  get clicks() { const b = this.sectors.get(this.active), n = this.size; if (this.mode !== 1) return this.hub !== 'elengedett'; return crc16(b, n - 2) === ((b[n - 2] << 8) | b[n - 1]) && [1, 2].every((bit) => [0, 1, 2, 3, 4, 5].some((i) => b[32 + i * 4] === 0x80 && b[33 + i * 4] === 1 && b[35 + i * 4] === bit)); }
+  process(feature, fn, p, out) {
     let error = 0; const reply = (b) => out.set(b, 3), f = this.features;
     if (feature === 0 && fn === 0) reply([f[(p[0] << 8) | p[1]] ?? 0]);
     else if (feature === f[0x2201]) { if (fn === 1) reply([0, 0, 200, 0xe0, 50, 0x1f, 0x40]); else if (fn === 2) reply([0, 3, 0x20]); else error = 7; }
@@ -35,7 +43,6 @@ export class FakeMouse extends EventTarget {
       else if (fn === 8) { this.sectors.set(this.pending.sector, Uint8Array.from(this.pending.data.slice(0, this.pending.count))); this.pending = null; this.writes++; }
       else if (fn === 12) this.level = p[0]; else error = 7;
     } else error = 6;
-    if (error) { out.fill(0); out.set([dev, 0xff, feature, call, error]); }
-    setTimeout(() => { const e = new Event('inputreport'); e.reportId = 0x11; e.data = new DataView(out.buffer); this.dispatchEvent(e); }, 0);
+    return error;
   }
 }

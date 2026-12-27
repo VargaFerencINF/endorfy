@@ -2,6 +2,7 @@ const { app, BrowserWindow, Tray, Menu, session, ipcMain, shell, dialog, globalS
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
+const { execFile } = require('node:child_process');
 
 const VENDOR_ID = 0x3299;
 let win32 = null;
@@ -47,6 +48,7 @@ function drawTray() {
     ...trayInfo.profiles.map((p) => ({ label: p.name, type: 'radio', checked: p.id === trayInfo.current, click: () => send('tray', { profile: p.id }) })),
     { type: 'separator' },
     { label: 'Fények lekapcsolva', type: 'checkbox', checked: trayInfo.dark, click: () => send('tray', { dark: !trayInfo.dark }) },
+    { label: 'Vészleállítás: minden gyári, és kilépés', accelerator: PANIC, click: panic },
     { label: 'Kilépés', click: () => app.quit() },
   ]));
 }
@@ -68,7 +70,18 @@ function createWindow(hidden) {
   win.loadFile(path.join(__dirname, 'kopogo.html'));
 }
 
-app.on('second-instance', () => win && show());
+// Ctrl+Alt+Shift+K: gyári állapotba teszi az eszközöket, és kilép. Akkor is kilép, ha a felület nem válaszol.
+const PANIC = 'Control+Alt+Shift+K';
+let panicking = false;
+function panic() {
+  if (panicking) return;
+  panicking = quitting = true;
+  globalShortcut.unregisterAll();
+  ipcMain.once('quit-ready', () => app.exit(0));
+  setTimeout(() => app.exit(0), 20000);
+  send('panic');
+}
+app.on('second-instance', (_, args) => { if (args.includes('--reset')) panic(); else if (win) show(); });
 app.on('window-all-closed', () => app.quit());
 // Kilépéskor a felület még visszaadja a fényeket a billentyűzetnek.
 app.on('before-quit', (e) => {
@@ -104,7 +117,8 @@ app.whenReady().then(() => {
     tray.on('click', show);
     drawTray();
   } catch (e) { tray = null; console.error('Nincs tálcaikon:', e); }
-  createWindow(process.argv.includes('--hidden') && !!tray);
+  globalShortcut.register(PANIC, panic);
+  createWindow((process.argv.includes('--hidden') || process.argv.includes('--reset')) && !!tray);
 });
 
 /* ---------- Kérések a felülettől ---------- */
@@ -116,7 +130,9 @@ ipcMain.on('tray-info', (e, info) => { if (own(e)) { trayInfo = info; drawTray()
 ipcMain.on('resume', (e) => { if (own(e)) win.webContents.executeJavaScript("dispatchEvent(new Event('kopogo-resume'))", true).catch(() => {}); });
 ipcMain.on('use-display', (e, id) => { if (own(e)) displayId = id; });
 handle('hotkeys', (list) => {
+  if (panicking) return [];
   globalShortcut.unregisterAll();
+  globalShortcut.register(PANIC, panic);
   return list.filter(({ id, keys }) => { try { return !globalShortcut.register(keys, () => send('hotkey', id)); } catch { return true; } }).map((x) => x.id);
 });
 handle('open', async (target) => {
@@ -137,6 +153,10 @@ handle('audio', (id) => {
   every('audio', ok, 33, () => send('audio', win32.audio.read()));
   return ok;
 });
+// A Logitech G HUB jelenléte, és bezárása a felhasználó kérésére
+const HUB = ['lghub.exe', 'lghub_agent.exe', 'lghub_system_tray.exe'];
+handle('hub-running', () => new Promise((done) => { if (process.platform !== 'win32') done(false); else execFile('tasklist', ['/FO', 'CSV', '/NH'], { windowsHide: true, maxBuffer: 1 << 22 }, (e, out) => done(!e && HUB.some((n) => out.toLowerCase().includes(`"${n}"`)))); }));
+handle('hub-close', () => new Promise((done) => { if (process.platform !== 'win32') done(); else execFile('taskkill', ['/F', ...HUB.flatMap((n) => ['/IM', n])], { windowsHide: true }, () => done()); }));
 handle('outputs', () => win32?.audio.outputs() ?? []);
 handle('displays', () => screen.getAllDisplays().map((d, i) => ({ id: d.id, name: `${i + 1}. képernyő (${d.size.width}×${d.size.height})`, primary: d.id === screen.getPrimaryDisplay().id })));
 handle('prefs', (change) => {
@@ -145,5 +165,5 @@ handle('prefs', (change) => {
     fs.writeFileSync(prefsFile(), JSON.stringify(prefs));
     if ('autostart' in change && process.platform === 'win32') app.setLoginItemSettings({ openAtLogin: prefs.autostart, args: ['--hidden'] });
   }
-  return { ...prefs, native: !!win32, broken: process.platform === 'win32' && !win32, version: app.getVersion() };
+  return { ...prefs, native: !!win32, reset: process.argv.includes('--reset'), broken: process.platform === 'win32' && !win32, version: app.getVersion() };
 });

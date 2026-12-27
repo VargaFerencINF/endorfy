@@ -64,7 +64,7 @@ function cleanExtras(raw) {
     sound: { on: s.on === true, style: Object.hasOwn(SOUND_STYLES, s.style) ? s.style : 'thock', volume: num(s.volume, 5, 100, 50), release: s.release !== false },
     stats: { on: t.on === true, total: num(t.total, 0, Infinity, 0), keys: counts(t.keys), days: counts(t.days) },
     best: counts(raw?.best), slots: counts(raw?.slots), signal: raw?.signal === 'combo' ? 'combo' : 'f13', uploaded: raw?.uploaded ?? {}, display: raw?.display ?? null, timerNuke: raw?.timerNuke === true,
-    mouse: { smart: Object.fromEntries(Object.entries(raw?.mouse?.smart ?? {}).filter(([i]) => /^\d$/.test(i)).map(([i, v]) => [i, cleanAction(v, true)]).filter(([, v]) => v?.type === 'smart')), backup: raw?.mouse?.backup ?? {} }, audioSource: str(raw?.audioSource, 'auto', 600), updates: raw?.updates !== false, hwChanged: raw?.hwChanged === true,
+    mouse: { smart: Object.fromEntries(Object.entries(raw?.mouse?.smart ?? {}).filter(([i]) => /^\d$/.test(i)).map(([i, v]) => [i, cleanAction(v, true)]).filter(([, v]) => v?.type === 'smart')), backup: raw?.mouse?.backup ?? {}, enabled: raw?.mouse?.enabled === true }, audioSource: str(raw?.audioSource, 'auto', 600), updates: raw?.updates !== false, hwChanged: raw?.hwChanged === true,
   };
 }
 

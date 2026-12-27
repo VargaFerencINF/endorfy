@@ -32,11 +32,11 @@ test('üres memória és G HUB-mód: a gyári alapból indul, és saját memóri
 });
 test('bal kattintás nélkül nem ment', async () => {
   const [m, d] = await open(), p = m.profile.slice(); memory.setButton(p, 0, encodeButton({ type: 'off' }));
-  await assert.rejects(m.saveProfile(p), /bal kattintás/); assert.equal(d.writes, 0);
+  await assert.rejects(m.saveProfile(p), /bal és egy jobb/); assert.equal(d.writes, 0);
 });
 test('sérült írást észrevesz', async () => {
   const [m, d] = await open(), set = d.sectors.set.bind(d.sectors); d.sectors.set = (k, v) => { v[9] ^= 1; return set(k, v); };
-  await assert.rejects(m.saveProfile(m.profile.slice()), /visszaolvasva eltér/);
+  await assert.rejects(m.saveProfile(m.profile.slice()), /visszaolvasva eltér/); assert.equal(d.mode, 2); assert.ok(d.clicks, 'a gombok ilyenkor is működnek');
 });
 test('zónák és effektek', async () => {
   const [m, d] = await open(); await m.setZones([[1, 2, 3], [4, 5, 6], [7, 8, 9]]);
@@ -53,4 +53,25 @@ test('gombok oda-vissza', () => {
 test('közös fény: a billentyűzet harmadait követi', () => {
   const keys = Array.from({ length: 30 }, (_, i) => ({ id: i, x: i / 29 })), z = mouseZones(new Map(keys.map((k) => [k.id, k.x < 0.33 ? [255, 0, 0] : k.x > 0.67 ? [0, 0, 255] : [0, 0, 0]])), keys);
   assert.ok(z[0][0] > 240 && z[0][2] < 10); assert.deepEqual(z[1], [0, 0, 0]); assert.ok(z[2][2] > 240);
+});
+
+test('elveszett válasz írás közben: nem csúszik el a memória, a gombok végig működnek', async () => {
+  for (const which of [6, 7, 8]) for (const nth of [1, 9]) {
+    const [m, d] = await open(), p = m.profile.slice(); let n = 0; m.timeout = 15;
+    d.dropReply = (f, fn) => f === 9 && fn === which && ++n === nth;
+    memory.setLevels(p, [600, 1200], 1, 0); await m.saveProfile(p);
+    assert.ok(d.clicks, `${which}/${nth}`); assert.deepEqual(memory.levels(m.profile), [600, 1200]);
+  }
+});
+test('sérült gombkiosztást felismeri, és a gyári visszaállítás megjavítja', async () => {
+  for (const spoil of [(b) => { b[40] ^= 5; }, (b) => { b.copyWithin(48, 32, 200); }, (b) => { b.set([0xff, 0xff, 0xff, 0xff], 32); const c = crc16(b, 253); b[253] = c >> 8; b[254] = c & 255; }]) for (const rom of [true, false]) {
+    const d = new FakeMouse(); spoil(d.sectors.get(1)); if (!rom) d.sectors.delete(0x0101);
+    assert.equal(d.clicks, false);
+    const m = new GamingMouse(d, { timeout: 60 }); await m.open(); assert.equal(m.damaged, true); assert.equal(d.writes, 0);
+    await m.factoryReset(); assert.ok(d.clicks); assert.equal(m.damaged, false); assert.deepEqual(memory.levels(m.profile), [400, 800, 1600, 3200]);
+  }
+});
+test('G HUB után szoftveres módban hagyott egér írás nélkül magához tér', async () => {
+  const d = new FakeMouse({ hostMode: true }); d.hub = 'elengedett'; assert.equal(d.clicks, false);
+  const m = new GamingMouse(d, { timeout: 60 }); await m.open(); await m.wake(); assert.ok(d.clicks); assert.equal(d.writes, 0);
 });

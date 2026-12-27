@@ -65,7 +65,7 @@ await click('Automatika'); await sleep(1500);
 await page.screenshot({ path: 'dist/kopogo.png' });
 await page.evaluate(() => { window.fired = 0; desktop.onHotkey(() => { window.fired++; }); });
 // Alacsony szintű leütés, ahogy egy valódi billentyűzettől érkezne (a SendKeys nem váltja ki a gyorsbillentyűket)
-const press = (vk) => execFileSync('powershell', ['-NoProfile', '-EncodedCommand', Buffer.from(`Add-Type -Namespace N -Name K -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);'; $w=New-Object -ComObject WScript.Shell; [void]$w.AppActivate(${notepad.pid}); Start-Sleep -m 500; [N.K]::keybd_event(${vk},0x64,0,[UIntPtr]::Zero); Start-Sleep -m 60; [N.K]::keybd_event(${vk},0x64,2,[UIntPtr]::Zero)`, 'utf16le').toString('base64')], { stdio: 'inherit' });
+const press = (vk, mods = []) => execFileSync('powershell', ['-NoProfile', '-EncodedCommand', Buffer.from(`Add-Type -Namespace N -Name K -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);'; $w=New-Object -ComObject WScript.Shell; [void]$w.AppActivate(${notepad.pid}); Start-Sleep -m 500; ${mods.map((m) => `[N.K]::keybd_event(${m},0,0,[UIntPtr]::Zero);`).join(' ')} [N.K]::keybd_event(${vk},0x64,0,[UIntPtr]::Zero); Start-Sleep -m 60; [N.K]::keybd_event(${vk},0x64,2,[UIntPtr]::Zero); ${mods.map((m) => `[N.K]::keybd_event(${m},0,2,[UIntPtr]::Zero);`).join(' ')}`, 'utf16le').toString('base64')], { stdio: 'inherit' });
 press(0x7c); await sleep(1500);
 console.log('F13 jelzés megérkezett:', await page.evaluate(() => fired), '| üzenet:', await page.locator('#toast').textContent());
 execFileSync('powershell', ['-NoProfile', '-Command', "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object System.Drawing.Bitmap $b.Width,$b.Height; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save('dist/asztal.png')"]);
@@ -76,6 +76,9 @@ const clip = execFileSync('powershell', ['-NoProfile', '-Command', '[Console]::O
 console.log('Jegyzettömb:', clip.trim());
 assert.match(clip, /Őrült írógép/, 'az okos billentyű beírta a szöveget');
 assert.deepEqual(errors, []);
+// Vészbillentyű: billentyűzetről, másik programból is visszaállít és kilép
+press(0x4b, [0x11, 0x12, 0x10]);
+await until('a vészbillentyű bezárta a programot', () => app.exitCode !== null || app.signalCode !== null);
 await browser.close().catch(() => {});
 notepad.kill();
 
