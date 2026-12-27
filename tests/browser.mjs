@@ -1,0 +1,78 @@
+// Végigkattintja a kész kopogo.html-t szimulált billentyűzettel: node tests/browser.mjs [képek mappája]
+import { createRequire } from 'node:module';
+import { build } from 'esbuild';
+import assert from 'node:assert/strict';
+import { pathToFileURL } from 'node:url';
+const { chromium } = createRequire(import.meta.url)('playwright');
+const shots = process.argv[2];
+const fake = (await build({ entryPoints: ['tests/fake.js'], bundle: true, write: false, format: 'iife', globalName: 'Fake' })).outputFiles[0].text;
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1360, height: 950 } });
+const errors = [];
+page.on('pageerror', (e) => errors.push(e.message));
+page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+await page.addInitScript(`${fake};
+  window.dev = new Fake.FakeDevice({ productId: 0x79, model: 'thock', layout: 'iso' });
+  const hid = new EventTarget(); hid.requestDevice = async () => [dev]; hid.getDevices = async () => [];
+  Object.defineProperty(navigator, 'hid', { value: hid });`);
+await page.goto(pathToFileURL('kopogo.html').href);
+assert.ok(await page.evaluate(() => isSecureContext));
+const shot = async (n, o) => { if (shots) await page.screenshot({ path: `${shots}/${n}.png`, ...o }); };
+const click = (name) => page.getByRole('button', { name, exact: true }).click();
+const dev = (fn) => page.evaluate(fn);
+const wait = (fn) => page.waitForFunction(fn, null, { timeout: 4000 });
+
+await page.waitForTimeout(300); await shot('1-proba');
+await click('Csatlakozás');
+await page.getByText('Thock csatlakoztatva').waitFor();
+assert.equal(await dev(() => dev.log.some((l) => [6, 9, 11, 21].includes(l.cmd))), false, 'csatlakozáskor nem ír');
+assert.equal(await page.locator('.key').count(), 105);
+
+await click('Örvény'); await wait(() => dev.config[1] === 3);
+await shot('2-beepitett');
+
+await click('Festés');
+const box = async (id) => { const b = await page.locator(`.key[data-id="${id}"]`).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+await page.mouse.move(...await box(43)); await page.mouse.down(); await page.mouse.move(...await box(49), { steps: 20 }); await page.mouse.up();
+await click('WASD');
+const led = 125 - 43;
+await page.waitForFunction((l) => dev.live && dev.live[l * 3] === 255 && dev.live[l * 3 + 1] === 0x3d, led);
+await page.waitForFunction(() => [44, 64, 65, 66].every((id) => dev.live[(125 - id) * 3] === 255));
+await shot('3-festes');
+await click('Mentés a billentyűzetre'); await wait(() => dev.config[1] === 0x14);
+assert.equal(await page.evaluate((l) => dev.colors[l * 3], led), 255);
+
+await click('Élő effekt');
+for (const n of ['Hullám', 'Plazma', 'Lélegzés', 'Parázs', 'Eső', 'Csillagok', 'Gyűrűk', 'Hangsáv', 'Képernyő', 'Saját képlet', 'Sarki fény']) { await click(n); await page.waitForTimeout(90); }
+await wait(() => dev.live?.some((v) => v > 60));
+const rate = await page.evaluate(async () => { const f = () => dev.log.filter((l) => l.cmd === 18 && l.offset === 0).length; const a = f(); await new Promise((r) => setTimeout(r, 1000)); return f() - a; });
+console.log('Élő képkocka másodpercenként:', rate); assert.ok(rate >= 12);
+await shot('4-elo');
+await click('Saját képlet'); await page.getByLabel('Képlet').fill('hibas('); await page.locator('#formula-error').filter({ hasText: /./ }).waitFor();
+await page.getByLabel('Képlet').fill('[255, 0, x * 255]'); await wait(() => dev.live?.[(125 - 43) * 3] === 255); await shot('5-keplet');
+
+await click('Makrók'); await page.waitForTimeout(150); assert.ok(await dev(() => dev.live), 'az élő fény a többi fülön is fut');
+await click('Új makró'); await page.locator('dialog input').fill('Köszönés'); await click('Létrehozás');
+await click('Felvétel indítása'); await page.keyboard.down('Shift'); await page.keyboard.press('KeyA'); await click('Felvétel leállítása'); await page.keyboard.up('Shift');
+await page.getByLabel('Beírandó szöveg').fill('Üdv, Ő'); await click('Szöveg hozzáfűzése');
+await shot('6-makro');
+
+await click('Kiosztás');
+await page.locator('.key[data-id="63"]').click(); await click('Billentyű vagy kombináció'); await click('Beállítás leütéssel'); await page.keyboard.press('Escape');
+await page.locator('.key[data-id="15"]').click(); await click('Makró'); await page.getByLabel('Ismétlés, amíg nyomva tartom').check();
+await page.getByRole('button', { name: 'Tekerő megnyomása' }).click(); await click('Média és rendszer');
+await shot('7-kiosztas');
+await click('Feltöltés a billentyűzetre'); await wait(() => dev.keymap[63 * 3 + 2] === 0x29);
+assert.deepEqual(await dev(() => [15, 104].map((p) => [...dev.keymap.subarray(p * 3, p * 3 + 3)])), [[0x70, 0, 1], [0x30, 0xcd, 0]]);
+assert.deepEqual(await dev(() => [...dev.macros.subarray(0, 2), dev.macros[4]]), [0xaa, 0x55, 1]);
+
+await click('Beállítások'); await page.getByLabel('Windows billentyű zárolása').check(); await wait(() => dev.config[0x15] === 1);
+await shot('8-beallitasok', { fullPage: true });
+await page.reload(); await page.waitForTimeout(200); await click('Kiosztás');
+assert.equal(await page.locator('.key.changed').count(), 2, 'újratöltés után is megvan a profil');
+await page.setViewportSize({ width: 390, height: 800 }); await page.waitForTimeout(150);
+assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'keskeny ablakban nem lóg ki');
+await shot('9-keskeny');
+assert.deepEqual(errors, []);
+await browser.close();
+console.log('Böngészős próba rendben');

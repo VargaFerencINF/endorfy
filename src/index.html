@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kopogó</title>
+<style>/*STYLE*/</style>
+</head>
+<body>
+<header class="bar">
+  <h1>Kopogó</h1>
+  <div class="profiles">
+    <label for="profile">Profil</label>
+    <select id="profile"></select>
+    <button class="quiet" id="profile-new">Új</button>
+    <button class="quiet" id="profile-rename">Átnevezés</button>
+    <button class="quiet" id="profile-delete">Törlés</button>
+  </div>
+  <p class="status" id="status" role="status"></p>
+  <button class="cap strong" id="connect">Csatlakozás</button>
+</header>
+<main>
+  <section class="stage" aria-label="Billentyűzet">
+    <div class="board" id="board">
+      <canvas id="glow" width="96" height="36" aria-hidden="true"></canvas>
+      <div class="plate" id="plate"></div>
+    </div>
+    <p class="hint" id="hint"></p>
+  </section>
+  <nav class="tabs" id="views" aria-label="Szerkesztő"></nav>
+  <section class="panel" id="panel"></section>
+</main>
+<dialog id="dialog"></dialog>
+<div class="toast" id="toast" role="alert" hidden></div>
+<script>/*SCRIPT*/</script>
+</body>
+</html>
