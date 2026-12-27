@@ -286,7 +286,7 @@ handle('hub-close', () => new Promise((done) => { if (process.platform !== 'win3
 handle('mic', (want) => (win32 ? win32.mic([1, 2].includes(want) ? want : 0) : 2));
 // A Bluetooth külön folyamatban él. Ha egy illesztőprogram nem válaszol, ezt a folyamatot cseréli le, a program megy tovább.
 let btHost = null, btNext = 0;
-const btWaiting = new Map(), BT_LIMIT = { snapshot: 20000, log: 5000, output: 10000, search: 45000 };
+const btWaiting = new Map(), BT_LIMIT = new Map([['snapshot', 20000], ['log', 5000], ['output', 10000], ['search', 45000]]);
 function btStop(text) { const p = btHost; btHost = null; p?.kill(); for (const [id, w] of btWaiting) { clearTimeout(w.timer); btWaiting.delete(id); w.done({ error: text }); } }
 function btCall(cmd, args) {
   if (!btHost) {
@@ -295,7 +295,7 @@ function btCall(cmd, args) {
     host.on('exit', () => { if (btHost === host) btStop('A Bluetooth-modul leállt, újraindítom. Próbáld újra.'); });
   }
   return new Promise((done) => {
-    const id = ++btNext, timer = setTimeout(() => btStop('A Bluetooth-illesztőprogram nem válaszol. A modult újraindítottam, próbáld újra.'), BT_LIMIT[cmd] ?? 120000);
+    const id = ++btNext, timer = setTimeout(() => btStop('A Bluetooth-illesztőprogram nem válaszol. A modult újraindítottam, próbáld újra.'), BT_LIMIT.get(cmd) ?? 120000);
     btWaiting.set(id, { done, timer }); btHost.postMessage({ id, cmd, args });
   });
 }
