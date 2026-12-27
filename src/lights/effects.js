@@ -7,6 +7,8 @@ import { BOOM_LENGTH, FIRE_AT, HIT_AT, TANK_LENGTH, boomScene, tankScene } from 
 import { AIR_CUES, AIR_LENGTH, DUEL_CUES, DUEL_LENGTH, MINES_CUES, MINES_LENGTH, NUKE_CUES, NUKE_LENGTH, airScene, duelScene, minesScene, nukeScene } from './battle.js';
 import { TANK2_CUES, TANK2_LENGTH, tank2Scene } from './tank2.js';
 
+import { HUEY_CUES, HUEY_LENGTH, JUNGLE_CUES, JUNGLE_LENGTH, NAPALM_CUES, NAPALM_LENGTH, hueyScene, jungleScene, napalmScene } from './vietnam.js';
+
 export { hexToRgb, rgbToHex };
 
 export function hsl(h, s = 1, l = 0.5) {
@@ -209,9 +211,9 @@ export const LIVE_EFFECTS = {
   text: { name: 'Futó felirat', hint: 'A szöveged végigfut a billentyűzeten.', uses: ['speed'],
     stops: ['#ff3d9a', '#ffd000', '#00e5ff'],
     fn: (k, t, p) => (textPixel(p.text, k, t) ? p.ramp(k.x) : mul(p.ramp(1 - k.x), 0.03)) },
-  tank: { name: 'Tanklövés', hint: 'Egy tank előregördül és tüzel. Ha gépelsz, a leütött billentyűt veszi célba.', uses: ['speed', 'scale'], reactive: true, scene: true, layer: true, length: TANK_LENGTH, cues: [[FIRE_AT, 'shot'], [HIT_AT, 'boom']],
+  tank: { name: 'Tanklövés', hint: 'Egy tank előregördül és tüzel. Ha gépelsz, a leütött billentyűt veszi célba.', uses: ['speed', 'scale'], reactive: true, scene: true, flight: 0.4, layer: true, length: TANK_LENGTH, cues: [[FIRE_AT, 'shot'], [HIT_AT, 'boom']],
     stops: ['#2fbf1f', '#a01000', '#ff4a00', '#ffb000', '#fff6d0'], fn: (k, t, p, input) => tankScene(k, t, sceneColors(p, true), input) },
-  tank2: { name: 'Tanklövés 2', hint: 'Éjszakai ütközet: célzás, lepattanó lövés, válaszcsapás, átütés, és az ellenfél tornya elrepül. Ha gépelsz, a leütött billentyűt is lövi.', uses: ['speed', 'scale'], reactive: true, scene: true, length: TANK2_LENGTH, cues: TANK2_CUES,
+  tank2: { name: 'Tanklövés 2', hint: 'Éjszakai ütközet: célzás, lepattanó lövés, válaszcsapás, átütés, és az ellenfél tornya elrepül. Ha gépelsz, a leütött billentyűt is lövi.', uses: ['speed', 'scale'], reactive: true, scene: true, flight: 0.32, length: TANK2_LENGTH, cues: TANK2_CUES,
     stops: ['#58b832', '#8a1000', '#ff4a00', '#ffb000', '#fff6d0'], fn: (k, t, p, input) => tank2Scene(k, t, sceneColors(p, true), input) },
   boom: { name: 'Robbanás', hint: 'Lökéshullám, tűzgömb és szétrepülő szilánkok. Minden leütés robban.', uses: ['speed', 'scale'], reactive: true, scene: true, layer: true, length: BOOM_LENGTH, cues: [[0, 'boom']],
     stops: ['#a01000', '#ff4a00', '#ffb000', '#fff6d0'], fn: (k, t, p, input) => boomScene(k, t, sceneColors(p, false), input) },
@@ -223,6 +225,12 @@ export const LIVE_EFFECTS = {
     stops: ['#a01000', '#ff4a00', '#ffb000', '#fff6d0'], fn: (k, t, p, input) => minesScene(k, t, sceneColors(p, false), input) },
   nuke: { name: 'Atombomba', hint: 'Sziréna, visszaszámlálás, vakító villanás, aztán a gombafelhő.', uses: ['speed', 'scale'], reactive: true, scene: true, length: NUKE_LENGTH, cues: NUKE_CUES,
     stops: ['#8a0c00', '#ff3c00', '#ffa200', '#fff3c4'], fn: (k, t, p, input) => nukeScene(k, t, sceneColors(p, false), input) },
+  huey: { name: 'Helikopterek alkonyatkor', hint: 'UH-1-esek köteléke húz át a naplementében a folyó fölött. A fedélzeti lövész nyomjelzőkkel lő, leütésre oda is odacsap.', uses: ['speed', 'scale'], reactive: true, scene: true, flight: 0.12, war: true, length: HUEY_LENGTH, cues: HUEY_CUES,
+    stops: ['#1a0a40', '#8c1050', '#f03a10', '#ffb030'], fn: hueyScene },
+  jungle: { name: 'Dzsungelharc', hint: 'Éjszaka, monszuneső. Piros és zöld nyomjelzők cikáznak a lombok közt, villámlik, majd világítórakéta ereszkedik le. Leütésre te is lősz.', uses: ['speed'], reactive: true, scene: true, war: true, length: JUNGLE_LENGTH, cues: JUNGLE_CUES,
+    stops: ['#02200c', '#0f7a2a', '#66c22e', '#ff2010', '#38ff5a'], fn: jungleScene },
+  napalm: { name: 'Napalm hajnalban', hint: 'Két gép húz el alacsonyan, mögöttük végigfut a tűzfal a dzsungel szélén, aztán fekete füst és szálló parázs marad.', uses: ['speed', 'scale'], reactive: true, scene: true, war: true, length: NAPALM_LENGTH, cues: NAPALM_CUES,
+    stops: ['#0a1c4a', '#4a2a68', '#d8683c', '#ffc27a', '#1c7a30'], fn: napalmScene },
   trail: { name: 'Utánfény', hint: 'A leütött billentyű felizzik, majd lassan elhalványul.', uses: ['speed'], reactive: true,
     stops: ['#ffffff', '#00e5ff', '#7a4dff'],
     fn: (k, t, p, input) => {

@@ -6,7 +6,7 @@ import { MusicAnalyser, spectrum } from '../lights/music.js';
 import { h, select, slider, toast, ask, download } from './ui.js';
 import { createExtras, assignSlots, slotCode, slotKeys, isNight } from '../extras/extras.js';
 import { DEMO_LENGTH, GameLink, demoSound, demoState } from '../lights/gamelink.js';
-import { clickAlive, clickLight, cover, dpiLight } from '../lights/reactions.js';
+import { MOUSE_AT, clickAlive, clickLight, cover, dpiLight } from '../lights/reactions.js';
 import { createMouse } from '../mouse/panel.js';
 import { clearTiles, drawTiles, tile } from './gallery.js';
 import { RELEASES_URL, VERSION, fetchReleases, newer } from './updates.js';
@@ -211,14 +211,20 @@ function gameLights(now) {
 function mouseClick(button) {
   const kind = state.click.on ? state.click[button] : 'none', p = profile(), at = performance.now() / 1000;
   if (!kind || kind === 'none' || dark) return;
-  // A csatás jelenetek a leütésre lőnek: a kattintás ugyanúgy lövést ad nekik
-  if (p.light === 'live' && LIVE_EFFECTS[p.live.effect]?.scene && keys.length) { const k = keys[Math.floor(Math.random() * keys.length)]; input.hits = [...input.hits.slice(-11), { id: k.id, x: k.x, v: k.v, at, tone: Math.random() }]; }
+  // A csatás jelenetek az egérre lőnek: a lövedék kirepül a jobb szélen, és akkor robban az egér, amikor odaér
+  const playing = extras.currentScene(performance.now())?.id, layer = LIVE_EFFECTS[p.live.second], id = playing ?? (p.light !== 'live' ? null : LIVE_EFFECTS[p.live.effect]?.scene ? p.live.effect : layer?.scene ? p.live.second : null);
+  if (id && keys.length) {
+    const big = kind === 'boom', v = keys[0].aspect * MOUSE_AT.v;
+    input.hits = [...input.hits.slice(-11), { id: -1, x: MOUSE_AT.x, v, at, tone: Math.random() }];
+    clicks = [...clicks.slice(-5), { kind: 'hit', big, at: at + (LIVE_EFFECTS[id].flight ?? 0) / (playing ? 1 : p.live.speed), tone: Math.random() }];
+  }
   else clicks = [...clicks.slice(-5), { kind, at, tone: Math.random() }];
 }
 addEventListener('pointerdown', (e) => { if (!watching.click || safe) mouseClick(['left', '', 'right'][e.button] || null); }, true);
 let failingSince = 0, pace = 0, lastFrameAt = 0;
 async function tick() {
   const now = performance.now(), p = profile();
+  input.now = now / 1000; clicks = clicks.filter((c) => clickAlive(c, input.now));
   const linked = !demo && link.active(now / 1000); // ha elhallgat a játék, a kiírás is kövesse
   if (linked !== wasLinked) { wasLinked = linked; if (view === 'games') render(); }
   readSource();
@@ -230,14 +236,13 @@ async function tick() {
     const on = Math.floor(now / 250) % 2; colors = new Map(keys.map((k, i) => [k.id, (i + on) % 2 ? [255, 255, 255] : [255, 60, 0]]));
   } else if ((scene = extras.currentScene(now))) {
     const fx = LIVE_EFFECTS[scene.id], set = { pal: palette(fx.stops), ramp: ramp(fx.stops), count: fx.stops.length, scale: 1, speed: 1, once: true };
-    colors = new Map(keys.map((k) => [k.id, fx.fn(k, scene.t, set, { hits: [], now: 0, keys }).map((v) => Math.max(0, Math.min(255, v)))]));
+    colors = new Map(keys.map((k) => [k.id, fx.fn(k, scene.t, set, input).map((v) => Math.max(0, Math.min(255, v)))]));
   } else if (dark || (native() && state.auto.sleep && system.idle >= state.auto.sleep * 60)) {
     colors = new Map(keys.map((k) => [k.id, [0, 0, 0]]));
   } else if (gameLights(now)) {
     colors = link.colors(keys, now / 1000);
   } else {
     override = false;
-    clicks = clicks.filter((c) => clickAlive(c, now / 1000));
     if (clicks.length && p.light !== 'hw') for (const k of keys) colors.set(k.id, clicks.reduce((c, x) => cover(c, clickLight(k, x, now / 1000)), colors.get(k.id)));
     if (view === 'extras' && extras.showStats) shown = statColors();
   }
@@ -562,7 +567,7 @@ function livePanel(p) {
   const rowPick = (k, label) => h('label', { class: 'row' }, label, select(l[k], ROW_KINDS, (v) => { l[k] = v; persist(); render(); }));
   return [
     h('div', { class: 'stack wide' },
-      group('Jelenetek', (x) => x.scene),
+      group('Jelenetek', (x) => x.scene && !x.war), group('Vietnámi háború', (x) => x.war),
       h('h2', {}, 'Kész hangulatok'),
       h('div', { class: 'choices' }, extras.moods.map(([name, mood]) => h('button', { class: 'cap', onclick: () => extras.applyMood(mood) }, h('i', { class: 'dot', style: stripCss(mood.stops) }), name)), h('button', { class: 'cap strong', onclick: extras.surprise }, 'Lepj meg')),
       group('Mozgó effektek', (x) => !x.reactive && !x.needs && !own(x)), group('Leütésre reagál', (x) => x.reactive && !x.scene), group('Külső forrás', (x) => x.needs), group('Saját', own)),

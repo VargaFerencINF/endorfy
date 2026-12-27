@@ -28,6 +28,9 @@ function state(k, t, p, input) {
   s.x = -0.4 + 0.43 * ease(at / T.stop) + 0.2 * ease((at - T.go) / 2.6);
   s.speed = at < T.stop ? Math.sin(Math.PI * clamp(at / T.stop)) : at > T.go ? Math.sin(Math.PI * clamp((at - T.go) / 2.6)) : 0;
   s.raise = 2.6 * ease((at - T.aim) / 0.85) - 2.75 * ease((at - T.lower) / 0.9) + 0.15 * ease((at - T.go) / 1); // a cső emelkedése: sor / szélesség
+  // Leütésre vagy kattintásra a cső a célpont felé fordul
+  const aim = typed.filter((h) => h.age < 0.75).at(-1);
+  if (aim) { const gx = s.x + 0.17, run = Math.max(0.08, aim.x - gx), want = Math.max(-1.6, Math.min(4.2, (aim.y - 3.05) / run / 1.35)); s.raise += (want - s.raise) * (1 - ease((aim.age - 0.4) / 0.35)); }
   s.recoil = 0.085 * Math.max(kick(since(T.fire)), kick(since(T.fire2)), 0.7 * kick(lastTyped));
   s.pitch = -spring(since(T.stop - 0.35), 1.5) + spring(since(T.fire), 2.6) + spring(since(T.fire2), 2.6) + spring(since(T.dirt), 1.8) + spring(since(T.boom + 0.12), 2.2) + s.speed * Math.sin(at * 9) * 0.22;
   s.nudge = -0.02 * (kick(since(T.fire)) + kick(since(T.fire2)));

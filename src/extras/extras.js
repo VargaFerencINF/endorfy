@@ -10,7 +10,8 @@ export const SMART = {
   profile: ['Váltás egy profilra', 'Profil'], next: ['Következő profil', 'Prof+'], dark: ['Fények le- és felkapcsolása', 'Fény'],
   brighter: ['Élő fény világosabb', 'Fény+'], dimmer: ['Élő fény sötétebb', 'Fény-'], surprise: ['Meglepetés hangulat', 'Lepj meg'],
   tank: ['Tanklövés lejátszása', 'Tank'], tank2: ['Tanklövés 2 lejátszása', 'Tank2'], boom: ['Robbanás lejátszása', 'Bumm'], duel: ['Tankpárbaj lejátszása', 'Párbaj'], air: ['Légicsapás lejátszása', 'Légi'],
-  mines: ['Aknamező lejátszása', 'Akna'], nuke: ['Atombomba lejátszása', 'Atom'], timer: ['Időzítő indítása vagy leállítása', 'Időzítő'],
+  mines: ['Aknamező lejátszása', 'Akna'], nuke: ['Atombomba lejátszása', 'Atom'], huey: ['Helikopterek lejátszása', 'Heli'], jungle: ['Dzsungelharc lejátszása', 'Dzsung'], napalm: ['Napalm lejátszása', 'Napalm'],
+  timer: ['Időzítő indítása vagy leállítása', 'Időzítő'],
 };
 export const RISKY = ['open', 'url', 'text'];
 
@@ -110,7 +111,7 @@ export function createExtras(app) {
       case 'next': { const i = state.profiles.findIndex((p) => p.id === state.current); app.switchProfile(state.profiles[(i + 1) % state.profiles.length].id); break; }
       case 'dark': app.setDark(!app.isDark()); break;
       case 'brighter': case 'dimmer': l.bright = Math.max(10, Math.min(100, l.bright + (a.do === 'brighter' ? 15 : -15))); persist(); render(); break;
-      case 'tank': case 'tank2': case 'boom': case 'duel': case 'air': case 'mines': case 'nuke': playScene(a.do); break;
+      case 'tank': case 'tank2': case 'boom': case 'duel': case 'air': case 'mines': case 'nuke': case 'huey': case 'jungle': case 'napalm': playScene(a.do); break;
       case 'surprise': surprise(); break;
       case 'timer': if (timer) stopTimer(); else startTimer(Number(a.value) || 25); break;
       default:

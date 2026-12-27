@@ -65,6 +65,17 @@ export function playBoom(delay = 0) {
 const CUES = {
   shot: playShot, boom: playBoom,
   hit: (d) => { tone(out, { from: 120, to: 36, length: 0.4, gain: 0.6, delay: d }); hiss(out, { filter: 'lowpass', freq: 700, length: 0.25, gain: 0.7, delay: d }); },
+  // Vietnám: a rotor jellegzetes csapkodása, géppuska, eső, dörgés, sugárhajtómű, tűz
+  rotor: (d) => { for (let i = 0; i < 5; i++) { const at = d + i * 0.2; tone(out, { from: 92, to: 34, length: 0.13, gain: 0.55, delay: at }); hiss(out, { filter: 'lowpass', freq: 620, length: 0.09, gain: 0.55, delay: at }); } tone(out, { type: 'sawtooth', from: 118, length: 1.02, gain: 0.03, delay: d }); },
+  rotorfar: (d) => { for (let i = 0; i < 5; i++) { tone(out, { from: 74, to: 36, length: 0.13, gain: 0.2, delay: d + i * 0.2 }); hiss(out, { filter: 'lowpass', freq: 330, length: 0.09, gain: 0.22, delay: d + i * 0.2 }); } },
+  burst: (d) => { for (let i = 0; i < 6; i++) { const at = d + i * 0.1; hiss(out, { freq: 1250, q: 0.8, length: 0.055, gain: 0.5, delay: at }); tone(out, { type: 'square', from: 170, to: 60, length: 0.05, gain: 0.1, delay: at }); } },
+  rain: (d) => { hiss(out, { filter: 'highpass', freq: 2600, length: 1.5, gain: 0.07, delay: d }); for (let i = 0; i < 5; i++) hiss(out, { freq: 1500 + 500 * (i % 3), q: 7, length: 0.03, gain: 0.12, delay: d + Math.random() }); },
+  thunder: (d) => { hiss(out, { filter: 'lowpass', freq: 420, length: 0.4, gain: 1.1, delay: d }); hiss(out, { filter: 'lowpass', freq: 150, length: 2.6, gain: 1, delay: d + 0.12 }); tone(out, { from: 58, to: 24, length: 1.9, gain: 0.6, delay: d }); },
+  flare: (d) => { tone(out, { from: 160, to: 60, length: 0.12, gain: 0.5, delay: d }); hiss(out, { freq: 2300, q: 1.5, length: 1.1, gain: 0.15, delay: d + 0.05 }); },
+  jet: (d) => { hiss(out, { freq: 750, q: 0.7, length: 1.7, gain: 0.9, delay: d + 0.35 }); hiss(out, { filter: 'highpass', freq: 2400, length: 0.7, gain: 0.35, delay: d + 0.3 }); tone(out, { type: 'sawtooth', from: 420, to: 110, length: 1.5, gain: 0.1, delay: d + 0.3 }); },
+  napalm: (d) => { tone(out, { from: 80, to: 26, length: 1.3, gain: 0.9, delay: d }); hiss(out, { filter: 'lowpass', freq: 640, length: 1.6, gain: 1.1, delay: d }); },
+  burning: (d) => { hiss(out, { filter: 'lowpass', freq: 380, length: 2.3, gain: 0.35, delay: d }); for (let i = 0; i < 12; i++) hiss(out, { freq: 1900 + 900 * Math.random(), q: 5, length: 0.025, gain: 0.3, delay: d + Math.random() * 2 }); },
+  crickets: (d) => { for (let i = 0; i < 9; i++) tone(out, { from: 4300 + (i % 2) * 180, length: 0.045, gain: 0.035, delay: d + i * 0.075 + (i > 4 ? 0.25 : 0) }); },
   // A Tanklövés 2 hangjai
   engine: (d) => { for (const [f, g] of [[41, 0.2], [55, 0.13], [83, 0.07]]) tone(out, { type: 'sawtooth', from: f * 0.75, to: f * 1.25, length: 2.7, gain: g, delay: d }); hiss(out, { filter: 'lowpass', freq: 260, length: 2.6, gain: 0.35, delay: d }); for (let i = 0; i < 14; i++) hiss(out, { freq: 2100 + (i % 3) * 350, q: 6, length: 0.035, gain: 0.12, delay: d + 0.15 + i * 0.165 }); },
   brake: (d) => { tone(out, { type: 'triangle', from: 1250, to: 880, length: 0.24, gain: 0.05, delay: d }); hiss(out, { freq: 900, q: 2, length: 0.2, gain: 0.2, delay: d + 0.12 }); },

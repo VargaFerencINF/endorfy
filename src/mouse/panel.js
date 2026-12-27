@@ -255,7 +255,7 @@ export function createMouse(app) {
     return h('div', { class: 'card stack' }, h('h2', {}, 'Reagálás'),
       check('Kattintásra fény indul az egérből a billentyűzetre', c.on, (v) => { c.on = v; }),
       c.on && [['left', 'Bal klikk'], ['right', 'Jobb klikk']].map(([id, name]) => h('div', { class: 'row' }, h('b', {}, name), Object.entries(CLICK_EFFECTS).map(([k, label]) => h('button', { class: 'cap', 'aria-label': `${name}: ${label}`, pressed: c[id] === k, onclick: () => { c[id] = k; persist(); render(); } }, label)))),
-      c.on && h('p', { class: 'soft' }, 'Élő effekt és Festés közben működik. A tankos és csatás jelenetekben a kattintás is lő.'),
+      c.on && h('p', { class: 'soft' }, 'Élő effekt és Festés közben működik. A csatás jelenetekben a kattintás az egérre lő: a tank eltalálja, és felrobban.'),
       check('DPI-váltáskor színnel és a számsorral jelzi a fokozatot', state.dpiLight, (v) => { state.dpiLight = v; }));
   }
   function dpiCard() {

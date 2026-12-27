@@ -1,5 +1,11 @@
 # Változások
 
+## 2.9.0 (2026-12-27)
+
+- **A tankok eltalálják az egeret**: ha kattintasz, a lövedék kirepül a billentyűzet jobb szélén, és pont akkor robban az egér, amikor odaér. A Tanklövés 2 csöve a célpont felé is fordul. A többi csatás jelenetben is az egér robban.
+- **Három vietnámi jelenet**, saját hangokkal: Helikopterek alkonyatkor, Dzsungelharc és Napalm hajnalban.
+- Kattintani és gépelni a „Lejátszás hanggal” közben is lehet.
+
 ## 2.8.0 (2026-12-27)
 
 - **Tanklövés 2**: 14 másodperces éjszakai ütközet két tankkal. Célzás célkereszttel, emelkedő cső, lepattanó lövés, válaszcsapás, átütés, kiégés, majd a robbanás, amely elrepíti az ellenfél tornyát. A torkolattűz megvilágítja a tájat, a mozgás folyamatos, és saját hangjai vannak. A régi Tanklövés is megmaradt.

@@ -125,6 +125,10 @@ await dev(() => { rat.level = 0; }); await page.getByText('Most: 400 DPI').waitF
 // Kattintás: az egér felvillan, a fény jobbról balra végigfut
 await click('Együtt a billentyűzettel'); await click('Fények'); await click('Festés'); await page.locator('h1').click();
 await wait(() => { const v = (id) => Math.max(...dev.live.subarray((125 - id) * 3, (125 - id) * 3 + 3)); return [64, 65, 85, 86].some((id) => v(id) > 200); });
+// Tanknál a kattintás az egeret találja el: előbb a lövedék ér a jobb szélre, utána robban az egér
+await click('Fények'); await click('Élő effekt'); await click('Tanklövés'); await page.waitForTimeout(400); await page.locator('h1').click();
+const order = await dev(async () => { const t0 = performance.now(); let hit = 0; while (performance.now() - t0 < 1500 && !hit) { if (rat.shown[2].every((v) => v > 235)) hit = performance.now() - t0; await new Promise((r) => setTimeout(r, 8)); } return hit; });
+console.log('az egér becsapódása ms:', Math.round(order)); assert.ok(order > 200 && order < 800); await click('Festés');
 await click('Egér'); await click('Jobb klikk: Robbanás'); await page.waitForTimeout(1200); await page.locator('h1').click({ button: 'right' }); await page.waitForTimeout(330); await shot('19-kattintas');
 // Játékfények bemutatója
 await click('Játékfények'); await click('Counter-Strike 2 bemutató'); await wait(() => dev.live[(125 - 1) * 3 + 1] > 150); await page.waitForTimeout(1700); await shot('20-cs2');

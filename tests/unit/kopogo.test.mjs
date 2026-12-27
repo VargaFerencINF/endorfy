@@ -198,7 +198,7 @@ test('jelenetek: végig érvényes színek, a végére elsötétülnek, és elé
   }
 });
 test('jelenetek: háromnál többször egy másodpercben nem villan fehérre az egész billentyűzet', () => {
-  for (const id of ['tank', 'tank2', 'boom', 'duel', 'air', 'mines', 'nuke']) {
+  for (const id of ['tank', 'tank2', 'boom', 'duel', 'air', 'mines', 'nuke', 'huey', 'jungle', 'napalm']) {
     const times = []; let was = false;
     for (let t = 0; t < 14; t += 0.033) { const on = frame(id, t, { once: false }).filter((c) => Math.min(...c) > 150).length > boardKeys.length * 0.5; if (on && !was) times.push(t); was = on; }
     for (const t of times) assert.ok(times.filter((x) => x >= t && x < t + 1).length <= 3, `${id} ${times}`);

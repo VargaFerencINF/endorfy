@@ -90,3 +90,9 @@ test('WRC: az út csíkjai órák múlva is egyenletesen futnak', () => {
 test('CS2: a bomba akkor is robban, ha közben másik játékost nézel', () => {
   const l = new GameLink(), a = demoState('cs2', 6), b = structuredClone(a); b.player.steamid = '2'; b.round.bomb = 'exploded'; l.update('cs2', a, 1); l.update('cs2', b, 2); assert.equal(l.blast, 2);
 });
+
+test('kattintás csatás jelenetben: az egér csak a becsapódáskor robban, aztán kihűl', () => {
+  const z = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], hit = [{ kind: 'hit', at: 10.4, tone: 0.5 }], top = (t) => Math.max(...clickMouse(z, hit, t).flat());
+  assert.equal(top(10.1), 0); assert.equal(top(10.41), 255); assert.ok(top(10.8) > 120); assert.ok(top(12) < 90); assert.equal(top(12.2), 0); assert.ok(clickAlive(hit[0], 10.1)); assert.ok(!clickAlive(hit[0], 12.2));
+  assert.deepEqual(clickLight(board[0], hit[0], 10.5), [0, 0, 0]);
+});
