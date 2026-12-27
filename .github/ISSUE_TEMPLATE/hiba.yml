@@ -1,0 +1,11 @@
+name: Hiba bejelentése
+description: Valami nem úgy működik, ahogy kellene
+body:
+  - type: input
+    attributes: { label: Billentyűzet, placeholder: "például Thock TKL, magyar vagy US kiosztás" }
+    validations: { required: true }
+  - type: textarea
+    attributes: { label: Mi történt, description: "Mit csináltál, mit vártál, és mi lett belőle?" }
+    validations: { required: true }
+  - type: textarea
+    attributes: { label: Hibakeresési adatok, description: "A programban: Beállítások, Hibakeresési adatok, Másolás. Leütést nem tartalmaz.", render: json }

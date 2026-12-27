@@ -1,0 +1,30 @@
+# Verziócímkére (például v2.1.0) kiadást készít. Csak akkor jelenik meg, ha a windowsos próba is átment.
+name: Kiadás
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  build:
+    name: Telepítő
+    uses: ./.github/workflows/windows.yml
+    with: { final: true }
+  release:
+    name: Közzététel
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: A címke és a package.json verziója egyezik
+        run: test "$TAG" = "v$(node -p "require('./package.json').version")"
+      - uses: actions/download-artifact@v4
+        with: { name: kopogo, path: dist }
+      - run: node scripts/release-notes.mjs "$TAG" > notes.md
+      - run: cd dist && sha256sum *.exe kopogo.html > SHA256SUMS.txt
+      - run: gh release create "$TAG" dist/*.exe dist/kopogo.html dist/SHA256SUMS.txt --title "Kopogó ${TAG#v}" --notes-file notes.md --verify-tag

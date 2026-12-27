@@ -1,6 +1,6 @@
 // Szimulált billentyűzet: ugyanazt a csomagformátumot érti, mint az igazi.
 // Csak a tesztek használják.
-import { FACTORY_CODES, MODELS } from '../src/models.js';
+import { FACTORY_CODES, MODELS } from '../../src/keyboard/models.js';
 
 export class FakeDevice extends EventTarget {
   constructor({ productId = 0x76, model = 'thock', layout = 'ansi', delay = 0 } = {}) {

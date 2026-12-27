@@ -1,13 +1,15 @@
 // Az Automatika és az Extrák fül, az okos billentyűk és az időzítő.
-import { h, select, slider, toast } from './ui.js';
-import { SOUND_STYLES, playKey, playChime } from './sounds.js';
+import { h, select, slider, toast } from '../app/ui.js';
+import { SOUND_STYLES, playBoom, playChime, playKey, playShot } from './sounds.js';
+import { FIRE_AT, HIT_AT } from '../lights/animations.js';
 import { GAMES, startGame } from './games.js';
-import { MOODS, LIVE_EFFECTS } from './effects.js';
+import { MOODS, LIVE_EFFECTS } from '../lights/effects.js';
 
 export const SMART = {
   open: ['Program, fájl vagy mappa megnyitása', 'Indít'], url: ['Weboldal megnyitása', 'Web'], text: ['Szöveg beírása', 'Szöveg'],
   profile: ['Váltás egy profilra', 'Profil'], next: ['Következő profil', 'Prof+'], dark: ['Fények le- és felkapcsolása', 'Fény'],
-  brighter: ['Élő fény világosabb', 'Fény+'], dimmer: ['Élő fény sötétebb', 'Fény-'], surprise: ['Meglepetés hangulat', 'Lepj meg'], timer: ['Időzítő indítása vagy leállítása', 'Időzítő'],
+  brighter: ['Élő fény világosabb', 'Fény+'], dimmer: ['Élő fény sötétebb', 'Fény-'], surprise: ['Meglepetés hangulat', 'Lepj meg'],
+  tank: ['Tanklövés lejátszása', 'Tank'], boom: ['Robbanás lejátszása', 'Bumm'], timer: ['Időzítő indítása vagy leállítása', 'Időzítő'],
 };
 export const RISKY = ['open', 'url', 'text'];
 
@@ -80,6 +82,18 @@ export function createExtras(app) {
     playKey(s.style, s.volume, x, [0x2c, 0x28, 0x2a, 0xe1, 0xe5, 0x58].includes(usage), release);
   }
 
+  /* ---------- Egyszer lejátszott jelenetek ---------- */
+  let scene = null;
+  function playScene(id) {
+    scene = { id, at: performance.now(), length: LIVE_EFFECTS[id].length * 1000 };
+    if (id === 'boom') playBoom(); else { playShot(FIRE_AT); playBoom(HIT_AT); }
+  }
+  // Az éppen futó jelenet, vagy null
+  function currentScene(now) {
+    if (scene && now - scene.at > scene.length) scene = null;
+    return scene && { id: scene.id, t: (now - scene.at) / 1000 };
+  }
+
   /* ---------- Okos billentyűk ---------- */
   async function runSmart(a) {
     if (!a || a.type !== 'smart') return;
@@ -92,6 +106,7 @@ export function createExtras(app) {
       case 'next': { const i = state.profiles.findIndex((p) => p.id === state.current); app.switchProfile(state.profiles[(i + 1) % state.profiles.length].id); break; }
       case 'dark': app.setDark(!app.isDark()); break;
       case 'brighter': case 'dimmer': l.bright = Math.max(10, Math.min(100, l.bright + (a.do === 'brighter' ? 15 : -15))); persist(); render(); break;
+      case 'tank': case 'boom': playScene(a.do); break;
       case 'surprise': surprise(); break;
       case 'timer': if (timer) stopTimer(); else startTimer(Number(a.value) || 25); break;
       default:
@@ -99,7 +114,7 @@ export function createExtras(app) {
   }
   function applyMood(mood) { const p = app.profile(); Object.assign(p.live, structuredClone(mood)); p.light = 'live'; app.stopSource(); persist(); render(); }
   function surprise() {
-    const ids = Object.keys(LIVE_EFFECTS).filter((id) => !LIVE_EFFECTS[id].needs && !['code', 'text'].includes(id));
+    const ids = Object.keys(LIVE_EFFECTS).filter((id) => !LIVE_EFFECTS[id].needs && !LIVE_EFFECTS[id].scene && !['code', 'text'].includes(id));
     const hue = Math.random(), pal = Array.from({ length: 2 + Math.floor(Math.random() * 3) }, (_, i) => app.hslHex(hue + i * (0.09 + Math.random() * 0.25), 1, 0.45 + Math.random() * 0.2));
     applyMood({ effect: ids[Math.floor(Math.random() * ids.length)], stops: pal, speed: 0.5 + Math.random() * 1.3, scale: 0.7 + Math.random() * 0.8, angle: Math.floor(Math.random() * 72) * 5 });
   }
@@ -207,6 +222,6 @@ export function createExtras(app) {
   return {
     autoPanel, extrasPanel, smartEditor, runSmart, applyMood, surprise, keySound, countKey, timerLeft, gameTick, endGame,
     moods: MOODS, get game() { return game; }, get showStats() { return tab === 'stats' && state.stats.total > 0; },
-    alarm: (now) => now < alarmUntil, sawApp: (name) => { seenApps = [name, ...seenApps.filter((x) => x !== name)].slice(0, 6); },
+    alarm: (now) => now < alarmUntil, currentScene, playScene, sawApp: (name) => { seenApps = [name, ...seenApps.filter((x) => x !== name)].slice(0, 6); },
   };
 }

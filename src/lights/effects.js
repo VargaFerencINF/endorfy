@@ -1,14 +1,10 @@
 // Színek, átmenetek és effektek. Minden effekt: (billentyű, idő, beállítások, bemenet) => [r, g, b]
 // A billentyű x és y koordinátája 0 és 1 közötti; az u a valódi arányt tartja (szélesség = 1).
 
-export const hexToRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-export const rgbToHex = (c) => '#' + c.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
-const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-const mul = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
-const add = (a, b) => [Math.min(255, a[0] + b[0]), Math.min(255, a[1] + b[1]), Math.min(255, a[2] + b[2])];
-const clamp = (v) => Math.max(0, Math.min(1, v));
-const fract = (v) => v - Math.floor(v);
-const hash = (a, b = 0) => fract(Math.sin(a * 127.1 + b * 311.7) * 43758.5453);
+import { add, clamp, fract, hash, hexToRgb, mix, mul, rgbToHex } from './color.js';
+import { BOOM_LENGTH, TANK_LENGTH, boomScene, tankScene } from './animations.js';
+
+export { hexToRgb, rgbToHex };
 
 export function hsl(h, s = 1, l = 0.5) {
   const f = (n) => {
@@ -82,8 +78,17 @@ export const MOODS = [
   ['Házibuli', { effect: 'disco', stops: ['#ff0055', '#ffee00', '#00ffcc', '#8800ff'], speed: 1, scale: 1 }],
   ['Csillagos ég', { effect: 'stars', stops: ['#3355ff', '#ffffff', '#99ccff'], speed: 0.6, scale: 1.2 }],
   ['Jégverés', { effect: 'rain', stops: ['#aef1ff', '#4aa8ff', '#ffffff'], speed: 2, scale: 1.4 }],
+  ['Tankcsata', { effect: 'tank', stops: ['#5f8f2e', '#a01000', '#ff4a00', '#ffb000', '#fff6d0'], speed: 1, scale: 1 }],
+  ['Plazmabomba', { effect: 'boom', stops: ['#1a0a5e', '#5b2bff', '#22c8ff', '#f0fbff'], speed: 1, scale: 1.2 }],
   ['Őrjárat', { effect: 'scanner', stops: ['#ff0000'], speed: 1.2, scale: 1 }],
 ];
+
+// A jelenetek első színe a tanké, a többi a tűz skálája a parázstól a fehér izzásig.
+function sceneColors(p, withBody) {
+  if (p.quiet) return { ...p, heat: p.ramp, body: p.ramp(0) };
+  const n = p.count ?? 2, from = withBody && n > 1 ? 1 / (n - 1) : 0;
+  return { ...p, body: p.ramp(0), heat: (u) => p.ramp(from + clamp(u) * (1 - from)) };
+}
 
 export const LIVE_EFFECTS = {
   aurora: { name: 'Sarki fény', hint: 'Lassan áramló színfoltok.', uses: ['speed', 'scale'],
@@ -185,6 +190,10 @@ export const LIVE_EFFECTS = {
     } },
   text: { name: 'Futó felirat', hint: 'A szöveged végigfut a billentyűzeten.', uses: ['speed'],
     fn: (k, t, p) => (textPixel(p.text, k, t) ? p.ramp(k.x) : mul(p.ramp(1 - k.x), 0.03)) },
+  tank: { name: 'Tanklövés', hint: 'Egy tank előregördül és tüzel. Ha gépelsz, a leütött billentyűt veszi célba.', uses: ['speed', 'scale'], reactive: true, scene: true, length: TANK_LENGTH,
+    stops: ['#5f8f2e', '#a01000', '#ff4a00', '#ffb000', '#fff6d0'], fn: (k, t, p, input) => tankScene(k, t, sceneColors(p, true), input) },
+  boom: { name: 'Robbanás', hint: 'Lökéshullám, tűzgömb és szétrepülő szilánkok. Minden leütés robban.', uses: ['speed', 'scale'], reactive: true, scene: true, length: BOOM_LENGTH,
+    stops: ['#a01000', '#ff4a00', '#ffb000', '#fff6d0'], fn: (k, t, p, input) => boomScene(k, t, sceneColors(p, false), input) },
   trail: { name: 'Utánfény', hint: 'A leütött billentyű felizzik, majd lassan elhalványul.', uses: ['speed'], reactive: true,
     fn: (k, t, p, input) => {
       const at = input.last.get(k.id), age = at === undefined ? 9 : (input.now - at) * p.speed;

@@ -1,11 +1,11 @@
-// Végigkattintja a kész kopogo.html-t szimulált billentyűzettel: node tests/browser.mjs [képek mappája]
+// Végigkattintja a kész kopogo.html-t szimulált billentyűzettel: node tests/e2e/browser.mjs [képek mappája]
 import { createRequire } from 'node:module';
 import { build } from 'esbuild';
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const shots = process.argv[2];
-const fake = (await build({ entryPoints: ['tests/fake.js'], bundle: true, write: false, format: 'iife', globalName: 'Fake' })).outputFiles[0].text;
+const fake = (await build({ entryPoints: ['tests/helpers/fake.js'], bundle: true, write: false, format: 'iife', globalName: 'Fake' })).outputFiles[0].text;
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1360, height: 950 } });
 const errors = [];
@@ -15,7 +15,7 @@ await page.addInitScript(`${fake};
   window.dev = new Fake.FakeDevice({ productId: 0x79, model: 'thock', layout: 'iso' });
   const hid = new EventTarget(); hid.requestDevice = async () => [dev]; hid.getDevices = async () => [];
   Object.defineProperty(navigator, 'hid', { value: hid });`);
-await page.goto(pathToFileURL('kopogo.html').href);
+await page.goto(pathToFileURL('dist/kopogo.html').href);
 assert.ok(await page.evaluate(() => isSecureContext));
 const shot = async (n, o) => { if (shots) await page.screenshot({ path: `${shots}/${n}.png`, ...o }); };
 const click = (name) => page.getByRole('button', { name, exact: true }).click();
@@ -51,9 +51,10 @@ await shot('4-elo');
 await click('Saját képlet'); await page.getByLabel('Képlet').fill('hibas('); await page.locator('#formula-error').filter({ hasText: /./ }).waitFor();
 await page.getByLabel('Képlet').fill('[255, 0, x * 255]'); await wait(() => dev.live?.[(125 - 43) * 3] === 255); await shot('5-keplet');
 
-for (const n of ['Óceán', 'Lávalámpa', 'Mátrix', 'Tűzijáték', 'Pásztázó', 'Szívverés', 'Diszkó', 'Futó felirat', 'Felhevülés', 'Kereszt', 'Szikrák', 'Hanglüktetés', 'Lepj meg', 'Tábortűz']) { await click(n); await page.waitForTimeout(90); }
+for (const n of ['Tanklövés', 'Robbanás', 'Tankcsata', 'Óceán', 'Lávalámpa', 'Mátrix', 'Tűzijáték', 'Pásztázó', 'Szívverés', 'Diszkó', 'Futó felirat', 'Felhevülés', 'Kereszt', 'Szikrák', 'Hanglüktetés', 'Lepj meg', 'Tábortűz']) { await click(n); await page.waitForTimeout(90); }
 await click('Futó felirat'); await page.waitForTimeout(4200); await shot('10-felirat');
-await click('Utánfény'); await page.locator('h1').click(); await page.keyboard.press('KeyQ');
+await click('Robbanás'); await page.waitForTimeout(2500); await click('Lejátszás hanggal'); await page.waitForFunction(() => dev.live.filter((v) => v > 90).length > 150, null, { timeout: 4000 }); // a villanás szinte mindenhol fehér
+await page.waitForTimeout(1900); await click('Utánfény'); await page.locator('h1').click(); await page.keyboard.press('KeyQ');
 await page.waitForFunction((l) => Math.max(...dev.live.subarray(l * 3, l * 3 + 3)) > 120, led);
 await click('Neonváros'); await page.getByLabel('Leütésre', { exact: true }).selectOption('rings'); await page.getByLabel('F-sor').selectOption('hour'); await page.getByLabel('Számsor').selectOption('minute');
 await page.waitForTimeout(100); await shot('11-retegek', { fullPage: true });

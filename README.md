@@ -1,22 +1,29 @@
 # Kopogó
 
-Saját vezérlőprogram Endorfy vezetékes billentyűzetekhez (Omnis, Thock, Thock TKL, Thock Compact, Thock 75%).
+Saját vezérlőprogram Endorfy vezetékes billentyűzetekhez: Omnis, Thock, Thock TKL, Thock Compact és Thock 75%.
 
-Két formában használható:
+**[A legújabb változat letöltése](https://github.com/VargaFerencINF/endorfy/releases/latest)**
 
-- **Windows-program** (`Kopogo-telepito-*.exe`): a háttérben is fut, és minden funkciót tud.
-- **Weboldal** (`kopogo.html`): telepítés nélkül nyitható meg Chrome-ban vagy Edge-ben, kevesebb funkcióval.
+![Tanklövés a billentyűzeten](docs/images/tankloves.gif)
 
-Használat előtt zárd be a gyári Endorfy programot, a tálcáról is.
+![Robbanás a billentyűzeten](docs/images/robbanas.gif)
+
+## Telepítés
+
+1. Zárd be a gyári Endorfy programot, a tálcáról is.
+2. Töltsd le és indítsd el a `Kopogo-telepito-….exe` fájlt. 64 bites Windows 10 vagy 11 kell hozzá, rendszergazdai jog nem.
+3. Az exe nincs digitálisan aláírva, ezért a Windows figyelmeztethet. Ilyenkor: **További információ**, majd **Futtatás mindenképpen**.
+
+Telepítés nélkül is kipróbálhatod: töltsd le a `kopogo.html` fájlt, és nyisd meg Chrome-ban vagy Edge-ben.
 
 ## Mit tud?
 
-| Funkció | Windows-program | Weboldal |
+| Funkció | Windows-program | `kopogo.html` |
 | --- | --- | --- |
 | Beépített effektek, festés, kiosztás, makrók | igen | igen |
-| Élő effektek, rétegek, kijelzők a billentyűkön | igen, a háttérben is | nyitott ablaknál |
+| Élő effektek, jelenetek, rétegek, kijelzők a billentyűkön | igen, a háttérben is | nyitott ablaknál |
 | Reagálás minden programban leütött billentyűre | igen | nem |
-| Okos billentyűk (program, weboldal, szöveg, profil) | igen | nem |
+| Okos billentyűk: program, weboldal, szöveg, profil, jelenet | igen | nem |
 | Profilváltás az előtérben lévő program szerint, elalvás | igen | nem |
 | Kopogáshang, időzítő, játékok, statisztika | igen | csak ebben az ablakban |
 
@@ -24,27 +31,26 @@ A beépített effektek, a mentett festés, a feltöltött kiosztás és a makró
 
 A program a leütéseket nem naplózza és nem küldi sehová. A statisztika külön bekapcsolható, és csak darabszámot tárol.
 
-## Fejlesztés
+![Fények](docs/images/fenyek.png)
 
-```bash
-npm install
-npm run build
-npm test
-npm run installer
+![Kiosztás](docs/images/kiosztas.png)
+
+## Felépítés
+
+```text
+src/app        felület: ablak, stílus, profilok tárolása
+src/keyboard   a billentyűzet protokollja, modellek, billentyűkódok
+src/lights     színek, effektek, jelenetek
+src/extras     automatika, okos billentyűk, hangok, játékok
+desktop        a Windows-program kerete, natív modulja és telepítője
+assets         ikon
+scripts        összeállítás, képek, kiadás
+tests          egység- és végponttól végpontig tesztek
+docs           leírások és képek
 ```
 
-A telepítőhöz `nsis`, `gcc-mingw-w64-x86-64` és `unzip` kell. A `.github/workflows/windows.yml` minden módosítás után elkészíti, és valódi Windowson ki is próbálja.
-
-- `src/protocol.js`: a billentyűzet HID-parancsai
-- `src/effects.js`: beépített effektek rajza és az élő effektek
-- `src/keys.js`: billentyűkódok, feliratok, műveletek
-- `src/models.js`: modellek billentyűhelyei
-- `src/extras.js`, `src/sounds.js`, `src/games.js`: automatika, okos billentyűk, hangok, játékok
-- `desktop/`: a Windows-program kerete (Electron), a natív modul (`win32.c`) és a telepítő
-- `tests/browser.mjs`: böngészős végigpróbálás szimulált billentyűzettel (Playwright kell hozzá)
-
-A protokoll a gyári program elemzéséből és az [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB) EVision V2 vezérlőjének
-megfigyeléseiből származik; a kód saját. A program csak ezekből ismert parancsokat küld, firmware-t nem ír.
-Betűtípus: Barlow (SIL Open Font License 1.1).
+- [Fejlesztés és kiadás](docs/fejlesztes.md)
+- [A billentyűzet protokollja](docs/protokoll.md)
+- [Változások](CHANGELOG.md)
 
 Nem hivatalos program, az Endorfyhoz nincs köze.

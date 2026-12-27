@@ -1,9 +1,9 @@
-import { MODELS, FACTORY_CODES } from './models.js';
-import { Keyboard, VENDOR_ID, USAGE_PAGE, CFG, macroBytes } from './protocol.js';
-import { LIVE_EFFECTS, HARDWARE_MODES, palette, ramp, hsl, hexToRgb, rgbToHex, compileFormula } from './effects.js';
-import { LEGENDS, MODIFIERS, MEDIA, SHORTCUTS, MACRO_MODES, PRODUCTS, usageLabel, usageName, usageList, encodeAction, describeAction, shortAction, codeUsage, eventUsage, textToEvents, releaseHeld } from './keys.js';
+import { MODELS, FACTORY_CODES } from '../keyboard/models.js';
+import { Keyboard, VENDOR_ID, USAGE_PAGE, CFG, macroBytes } from '../keyboard/protocol.js';
+import { LIVE_EFFECTS, HARDWARE_MODES, palette, ramp, hsl, hexToRgb, rgbToHex, compileFormula } from '../lights/effects.js';
+import { LEGENDS, MODIFIERS, MEDIA, SHORTCUTS, MACRO_MODES, PRODUCTS, usageLabel, usageName, usageList, encodeAction, describeAction, shortAction, codeUsage, eventUsage, textToEvents, releaseHeld } from '../keyboard/keys.js';
 import { h, select, slider, toast, ask, download } from './ui.js';
-import { createExtras, assignSlots, slotCode, slotKeys, isNight } from './extras.js';
+import { createExtras, assignSlots, slotCode, slotKeys, isNight } from '../extras/extras.js';
 import { load, save, newProfile, newMacro, cleanProfile } from './store.js';
 
 const $ = (id) => document.getElementById(id);
@@ -185,12 +185,15 @@ let sending = false, lastSend = 0;
 async function tick() {
   const now = performance.now(), p = profile();
   readSource();
-  let colors = computeColors(now), shown = null, override = true;
+  let colors = computeColors(now), shown = null, override = true, scene = null;
   if (extras.game) {
     const g = extras.game.colors(now); extras.gameTick();
     colors = new Map(keys.map((k) => [k.id, g.get(k.id) ?? [0, 0, 0]]));
   } else if (extras.alarm(now)) {
     const on = Math.floor(now / 250) % 2; colors = new Map(keys.map((k, i) => [k.id, (i + on) % 2 ? [255, 255, 255] : [255, 60, 0]]));
+  } else if ((scene = extras.currentScene(now))) {
+    const fx = LIVE_EFFECTS[scene.id], set = { pal: palette(fx.stops), ramp: ramp(fx.stops), count: fx.stops.length, scale: 1, speed: 1, once: true };
+    colors = new Map(keys.map((k) => [k.id, fx.fn(k, scene.t, set, { hits: [], now: 0 }).map((v) => Math.max(0, Math.min(255, v)))]));
   } else if (dark || (native() && state.auto.sleep && system.idle >= state.auto.sleep * 60)) {
     colors = new Map(keys.map((k) => [k.id, [0, 0, 0]]));
   } else {
@@ -419,19 +422,20 @@ const stripCss = (s) => `background:linear-gradient(90deg, ${s.length > 1 ? s.jo
 function livePanel(p) {
   const l = p.live, fx = LIVE_EFFECTS[l.effect] ?? LIVE_EFFECTS.aurora, set = (k) => (v) => { l[k] = v; persist(); };
   const times = (v) => `${v.toFixed(1)}×`;
-  const group = (title, test) => [h('h2', {}, title), h('div', { class: 'choices' }, Object.entries(LIVE_EFFECTS).filter(([, x]) => test(x)).map(([id, x]) => h('button', { class: 'cap', pressed: id === l.effect, onclick: () => { l.effect = id; stopSource(); persist(); render(); } }, x.name)))];
+  const group = (title, test) => [h('h2', {}, title), h('div', { class: 'choices' }, Object.entries(LIVE_EFFECTS).filter(([, x]) => test(x)).map(([id, x]) => h('button', { class: 'cap', pressed: id === l.effect, onclick: () => { if (x.stops && l.effect !== id) l.stops = [...x.stops]; l.effect = id; stopSource(); persist(); render(); } }, x.name)))];
   const own = (x) => x === LIVE_EFFECTS.code || x === LIVE_EFFECTS.text;
   const rowPick = (k, label) => h('label', { class: 'row' }, label, select(l[k], ROW_KINDS, (v) => { l[k] = v; persist(); render(); }));
   return [
     h('div', { class: 'stack' },
       h('h2', {}, 'Kész hangulatok'),
       h('div', { class: 'choices' }, extras.moods.map(([name, mood]) => h('button', { class: 'cap', onclick: () => extras.applyMood(mood) }, h('i', { class: 'dot', style: stripCss(mood.stops) }), name)), h('button', { class: 'cap strong', onclick: extras.surprise }, 'Lepj meg')),
-      group('Mozgó effektek', (x) => !x.reactive && !x.needs && !own(x)), group('Leütésre reagál', (x) => x.reactive), group('Külső forrás', (x) => x.needs), group('Saját', own)),
+      group('Jelenetek', (x) => x.scene), group('Mozgó effektek', (x) => !x.reactive && !x.needs && !own(x)), group('Leütésre reagál', (x) => x.reactive && !x.scene), group('Külső forrás', (x) => x.needs), group('Saját', own)),
     h('div', { class: 'stack' },
       h('h2', {}, fx.name),
       h('p', { class: 'soft' }, fx.hint),
       fx.needs && h('div', { class: 'row' }, source ? h('button', { class: 'cap', onclick: () => { stopSource(); render(); } }, 'Megosztás leállítása')
         : (fx.needs === 'screen' ? [['screen', 'Képernyő megosztása']] : [['system', 'Gép hangja'], ['mic', 'Mikrofon']]).map(([k, name]) => h('button', { class: 'cap strong', onclick: guard(() => startSource(k)) }, name))),
+      fx.scene && h('button', { class: 'cap', onclick: () => extras.playScene(l.effect) }, 'Lejátszás hanggal'),
       fx.reactive && !native() && h('p', { class: 'soft' }, 'Böngészőben csak az ebben az ablakban leütött billentyűkre reagál. A telepített program minden leütést észrevesz.'),
       fx.needs === 'screen' && displays.length > 1 && h('label', { class: 'row' }, 'Melyik képernyő', select(state.display ?? displays.find((d) => d.primary)?.id, displays.map((d) => [d.id, d.name]), (v) => { state.display = Number(v); desktop.useDisplay(state.display); stopSource(); persist(); render(); })),
       l.effect === 'text' && h('label', { class: 'row' }, 'Felirat', h('input', { type: 'text', maxlength: 80, value: l.text, oninput: (e) => { l.text = e.target.value || ' '; persist(); } })),

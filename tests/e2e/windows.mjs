@@ -22,7 +22,7 @@ const prefs = await page.evaluate(() => desktop.prefs());
 console.log(prefs);
 assert.equal(prefs.native, true, 'a natív modul betöltődött');
 
-const fake = (await build({ entryPoints: ['tests/fake.js'], bundle: true, write: false, format: 'iife', globalName: 'Fake' })).outputFiles[0].text;
+const fake = (await build({ entryPoints: ['tests/helpers/fake.js'], bundle: true, write: false, format: 'iife', globalName: 'Fake' })).outputFiles[0].text;
 await page.addInitScript(`${fake};window.dev=new Fake.FakeDevice({productId:0x76});dev.collections=[{usagePage:0xff1c}];const hid=new EventTarget();hid.getDevices=async()=>[dev];Object.defineProperty(navigator,'hid',{value:hid});`);
 await page.reload();
 await page.getByText('Thock csatlakoztatva').waitFor();

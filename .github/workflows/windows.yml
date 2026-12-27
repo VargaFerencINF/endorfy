@@ -1,13 +1,19 @@
 # Elkészíti a telepítőt, majd valódi Windowson telepíti, elindítja és eltávolítja.
-name: Windows
+name: Ellenőrzés
 on:
   push:
-    paths: ['desktop/**', 'src/**', 'tests/windows.mjs', 'package*.json', 'build.mjs', '.github/workflows/windows.yml']
+    branches: ['**']
+    paths: ['assets/**', 'desktop/**', 'scripts/**', 'src/**', 'tests/**', 'package*.json', '.github/workflows/windows.yml']
+  pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      final: { type: boolean, default: false, description: 'Végleges, erős tömörítés' }
 permissions:
   contents: read
 jobs:
   build:
+    name: Összeállítás
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -16,12 +22,18 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -y nsis gcc-mingw-w64-x86-64
       - run: npm ci
       - run: npm test
-      # Gyors tömörítés; a kiadott telepítő ugyanez, csak kisebbre csomagolva
+      # Próbához elég a gyors tömörítés, a tartalom ugyanaz
       - run: npm run installer
-        env: { FAST: 1 }
+        env: { FAST: "${{ inputs.final && '0' || '1' }}" }
       - uses: actions/upload-artifact@v4
-        with: { name: telepito, path: dist/*.exe, compression-level: 0 }
+        with:
+          name: kopogo
+          compression-level: 0
+          path: |
+            dist/*.exe
+            dist/kopogo.html
   windows:
+    name: Próba Windowson
     needs: build
     runs-on: windows-latest
     timeout-minutes: 15
@@ -31,8 +43,8 @@ jobs:
         with: { node-version: 22 }
       - run: npm install --no-save --ignore-scripts playwright-core esbuild
       - uses: actions/download-artifact@v4
-        with: { name: telepito, path: dist }
-      - run: node tests/windows.mjs
+        with: { name: kopogo, path: dist }
+      - run: node tests/e2e/windows.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: kepek, path: dist/*.png }

@@ -1,5 +1,5 @@
 // Kopogáshangok, felvételek nélkül, helyben előállítva.
-export const SOUND_STYLES = { thock: 'Mély kopogás', click: 'Kattogós', typewriter: 'Írógép', bubble: 'Buborék', wood: 'Fakocka', laser: 'Lézer' };
+export const SOUND_STYLES = { thock: 'Mély kopogás', click: 'Kattogós', typewriter: 'Írógép', bubble: 'Buborék', wood: 'Fakocka', laser: 'Lézer', cannon: 'Ágyúlövés' };
 let ctx = null, noiseBuffer = null, out = null;
 
 function start() {
@@ -42,12 +42,24 @@ export function playKey(style, volume, x = 0.5, big = false, release = false) {
   pan.connect(out);
   setTimeout(() => pan.disconnect(), 700);
   if (style === 'bubble') { if (!release) tone(pan, { from: vary(380 * low, 0.25), to: vary(1100 * low, 0.2), length: 0.09, gain: 0.5 * v }); return; }
+  if (style === 'cannon') { if (!release) { tone(pan, { from: vary(130 * low), to: 32, length: 0.22, gain: 0.95 * v }); hiss(pan, { filter: 'lowpass', freq: vary(900 * low), length: 0.16, gain: 1.1 * v }); } return; }
   if (style === 'laser') { if (!release) tone(pan, { type: 'square', from: vary(1700 * low), to: 110, length: 0.13, gain: 0.13 * v }); return; }
   if (style === 'wood') { tone(pan, { from: vary(900 * low, 0.15), to: 620 * low, length: 0.05, gain: 0.55 * v }); hiss(pan, { freq: 2500, length: 0.012, gain: 0.3 * v }); return; }
   if (style === 'click') { hiss(pan, { filter: 'highpass', freq: vary(3800), length: 0.012, gain: 0.7 * v }); hiss(pan, { freq: vary(2300), q: 4, length: 0.02, gain: 0.8 * v, delay: 0.011 }); tone(pan, { from: vary(240 * low), to: 150, length: 0.04, gain: 0.25 * v }); return; }
   if (style === 'typewriter') { hiss(pan, { freq: vary(1700), q: 1.5, length: 0.05, gain: 0.9 * v }); tone(pan, { type: 'triangle', from: vary(310 * low), to: 90, length: 0.06, gain: 0.5 * v }); if (big && !release) tone(pan, { from: 2350, length: 0.5, gain: 0.12 * v, delay: 0.05 }); return; }
   tone(pan, { from: vary(175 * low), to: 75 * low, length: 0.085, gain: 0.9 * v });
   hiss(pan, { filter: 'lowpass', freq: vary(1300 * low), length: 0.03, gain: 0.7 * v });
+}
+export function playShot(delay = 0) {
+  start();
+  tone(out, { from: 190, to: 38, length: 0.3, gain: 0.8, delay });
+  hiss(out, { filter: 'lowpass', freq: 1800, length: 0.18, gain: 0.9, delay });
+}
+export function playBoom(delay = 0) {
+  start();
+  tone(out, { from: 95, to: 24, length: 1.1, gain: 1, delay });
+  hiss(out, { filter: 'lowpass', freq: 520, length: 0.28, gain: 1.4, delay });
+  hiss(out, { filter: 'lowpass', freq: 240, length: 0.28, gain: 1, delay: delay + 0.2 });
 }
 export function playChime() {
   start();

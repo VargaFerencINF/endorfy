@@ -1,14 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Keyboard, buildPacket, encodeMacros, CMD, CFG } from '../src/protocol.js';
-import { encodeAction, textToEvents, releaseHeld, PRODUCTS } from '../src/keys.js';
-import { MODELS, FACTORY_CODES } from '../src/models.js';
-import { cleanProfile, newProfile } from '../src/store.js';
-import { LIVE_EFFECTS, HARDWARE_MODES, palette, ramp, compileFormula } from '../src/effects.js';
-import { assignSlots, slotCode, slotKeys, isNight, SLOT_COUNT } from '../src/extras.js';
-import { startGame } from '../src/games.js';
-import { MOODS } from '../src/effects.js';
-import { FakeDevice } from './fake.js';
+import { Keyboard, buildPacket, encodeMacros, CMD, CFG } from '../../src/keyboard/protocol.js';
+import { encodeAction, textToEvents, releaseHeld, PRODUCTS } from '../../src/keyboard/keys.js';
+import { MODELS, FACTORY_CODES } from '../../src/keyboard/models.js';
+import { cleanProfile, newProfile } from '../../src/app/store.js';
+import { LIVE_EFFECTS, HARDWARE_MODES, palette, ramp, compileFormula } from '../../src/lights/effects.js';
+import { assignSlots, slotCode, slotKeys, isNight, SLOT_COUNT } from '../../src/extras/extras.js';
+import { startGame } from '../../src/extras/games.js';
+import { MOODS } from '../../src/lights/effects.js';
+import { BOOM_LENGTH, FIRE_AT, HIT_AT } from '../../src/lights/animations.js';
+import { FakeDevice } from '../helpers/fake.js';
 
 const open = async (o) => { const d = new FakeDevice(o); const k = new Keyboard(d, { timeout: 100 }); await k.open(); return [k, d]; };
 
@@ -152,3 +153,17 @@ test('színmemória: jó sorrend továbbvisz, rossz véget vet', () => {
   g.press(31, 20000); assert.equal(g.over, true);
 });
 test('minden hangulat létező effektet használ', () => { for (const [n, m] of MOODS) assert.ok(LIVE_EFFECTS[m.effect], n); });
+
+test('tanklövés: előbb a torkolat villan, aztán a célpont robban', () => {
+  const fx = LIVE_EFFECTS.tank, input = { hits: [], now: 0 }, set = { ramp: ramp(fx.stops), pal: palette(fx.stops), count: 5, scale: 1, speed: 1, once: true };
+  const light = (x, t) => Math.max(...[1, 2, 3].map((r) => Math.max(...fx.fn({ id: 50 + r, x, v: 0.28 * (1 - (r + 0.5) / 6), y: 0.5, aspect: 0.28, fromBottom: r }, t, set, input))));
+  const right = (t) => Math.max(...[0.6, 0.7, 0.8, 0.9].map((x) => light(x, t)));
+  assert.ok(right(1.0) < 20 && light(0.38, FIRE_AT + 0.02) > 150 && right(FIRE_AT + 0.05) < 60);
+  assert.ok(right(HIT_AT + 0.05) > 200);
+  assert.ok(right(HIT_AT + BOOM_LENGTH - 0.01) < 40, 'a végére elhal');
+});
+test('robbanás: minden leütés a saját helyén robban', () => {
+  const fx = LIVE_EFFECTS.boom, set = { ramp: ramp(fx.stops), pal: palette(fx.stops), count: 4, scale: 1, speed: 1, quiet: true };
+  const at = (x) => Math.max(...fx.fn({ id: 9, x, v: 0.1, y: 0.3, aspect: 0.28, fromBottom: 2 }, 0, set, { now: 5, hits: [{ x: 0.2, v: 0.1, at: 4.85, tone: 0.4 }] }));
+  assert.ok(at(0.2) > 150); assert.ok(at(0.9) < 10);
+});

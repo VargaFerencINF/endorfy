@@ -1,6 +1,6 @@
 // Profilok tárolása a böngészőben, importált fájlok ellenőrzése.
-import { SMART } from './extras.js';
-import { SOUND_STYLES } from './sounds.js';
+import { SMART } from '../extras/extras.js';
+import { SOUND_STYLES } from '../extras/sounds.js';
 
 const KEY = 'kopogo';
 const uid = () => Math.random().toString(36).slice(2, 10);

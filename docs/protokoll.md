@@ -1,0 +1,47 @@
+# A billentyűzet protokollja
+
+Az Endorfy vezetékes billentyűzetekben EVision (VS11K09A) vezérlő van. A lenti leírás a gyári program elemzéséből és az [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB) EVision V2 vezérlőjének megfigyeléseiből származik; a kód saját.
+
+## Csomag
+
+- USB-gyártó: `0x3299`, HID usage page: `0xFF1C`, riportazonosító: `4`, hossz: 64 bájt
+- A billentyűzet minden csomagra azonos fejlécű választ küld.
+
+| Bájt | Tartalom |
+| --- | --- |
+| 0 | riportazonosító (4) |
+| 1–2 | ellenőrző összeg: a 3–63. bájtok összege, alsó bájt elöl |
+| 3 | parancs |
+| 4 | adathossz, legfeljebb 56 |
+| 5–6 | eltolás, alsó bájt elöl |
+| 7 | válaszban hibakód, 0 = rendben |
+| 8–63 | adat |
+
+## Parancsok
+
+| Kód | Jelentés |
+| --- | --- |
+| `01`, `02` | tartós írás kezdete és vége |
+| `03` | képességek: `AA 55` azonosító, 5. bájt: mátrixméret, 6. bájt × 128: makrómemória |
+| `05`, `06` | beállítások olvasása, írása |
+| `07`, `09` | gyári kiosztás olvasása, kiosztás írása (helyenként 3 bájt) |
+| `0B` | billentyűnkénti színek mentése |
+| `12`, `13` | élő színek küldése, élő mód vége (nem ír a memóriába) |
+| `15` | makrók írása |
+| `1B` | mátrixhely és LED-sorszám megfeleltetése |
+
+Más parancsot a program szándékosan nem küld. Firmware-t nem ír.
+
+## Kiosztás
+
+| Három bájt | Jelentés |
+| --- | --- |
+| `20 mm kk` | billentyű: módosító-bitmaszk és HID-kód |
+| `30 aa ff` | média (consumer) kód, alsó bájt elöl |
+| `40 xx 00` | rendszer: 1 kikapcsolás, 2 alvás, 4 ébresztés |
+| `70 ii mm` | makró: sorszám és lejátszási mód |
+| `71 ii nn` | makró: sorszám és ismétlésszám |
+
+## Makrók
+
+16 bájtos fejléc (`AA 55`, teljes hossz, darabszám), majd a makrók kezdőcímei. Minden makró a leütések számával és két nulla bájttal kezdődik, utána eseményenként 4 bájt: szünet ezredmásodpercben (2 bájt), típus (`0A` billentyű, `09` módosító, lenyomáskor `80` hozzáadva) és kód.
