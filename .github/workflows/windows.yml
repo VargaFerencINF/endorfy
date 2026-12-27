@@ -15,11 +15,20 @@ jobs:
   build:
     name: Összeállítás
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: sudo apt-get update -q && sudo apt-get install -y nsis gcc-mingw-w64-x86-64
+      # A csomagtükör néha beragad: két perc után újrapróbálja
+      - name: Csomagoló és fordító
+        timeout-minutes: 10
+        run: |
+          for i in 1 2 3 4; do
+            sudo timeout -k 5 120 sh -c 'apt-get -o Acquire::http::Timeout=20 -o Acquire::Retries=2 update -q && apt-get -o Acquire::http::Timeout=20 -o DPkg::Lock::Timeout=60 install -y --no-install-recommends nsis gcc-mingw-w64-x86-64' && exit 0
+            sudo dpkg --configure -a || true
+          done
+          exit 1
       - run: npm ci
       - run: npm test
       # Próbához elég a gyors tömörítés, a tartalom ugyanaz
