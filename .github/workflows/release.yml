@@ -27,4 +27,8 @@ jobs:
         with: { name: kopogo, path: dist }
       - run: node scripts/release-notes.mjs "$TAG" > notes.md
       - run: cd dist && sha256sum *.exe kopogo.html > SHA256SUMS.txt
-      - run: gh release create "$TAG" dist/*.exe dist/kopogo.html dist/SHA256SUMS.txt --title "Kopogó ${TAG#v}" --notes-file notes.md --verify-tag
+      # A GitHub felületén létrehozott kiadást kiegészíti, puszta címkéhez újat készít
+      - run: |
+          gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --verify-tag --prerelease --title "Kopogó ${TAG#v}" --notes "Készül a telepítő."
+          gh release upload "$TAG" dist/*.exe dist/kopogo.html dist/SHA256SUMS.txt --clobber
+          gh release edit "$TAG" --title "Kopogó ${TAG#v}" --notes-file notes.md --prerelease=false --latest
