@@ -41,8 +41,14 @@ await click('Kiosztás'); await page.locator('.key[data-id="15"]').click(); awai
 await page.getByLabel('Mit csináljon').selectOption('text'); await page.getByLabel('Beírandó szöveg').fill('Őrült írógép'); await page.locator('h1').click();
 await click('Automatika'); await sleep(1500);
 await page.screenshot({ path: 'dist/kopogo.png' });
-keys('{F13}'); await sleep(1500);
+await page.evaluate(() => { window.fired = 0; desktop.onHotkey(() => { window.fired++; }); });
+// Alacsony szintű leütés, ahogy egy valódi billentyűzettől érkezne (a SendKeys nem váltja ki a gyorsbillentyűket)
+const press = (vk) => execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -Namespace N -Name K -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);'; $w=New-Object -ComObject WScript.Shell; [void]$w.AppActivate(${notepad.pid}); Start-Sleep -m 500; [N.K]::keybd_event(${vk},0x64,0,[UIntPtr]::Zero); Start-Sleep -m 60; [N.K]::keybd_event(${vk},0x64,2,[UIntPtr]::Zero)`.replaceAll('"', '\\"')], { stdio: 'inherit' });
+press(0x7c); await sleep(1500);
+console.log('F13 jelzés megérkezett:', await page.evaluate(() => fired), '| üzenet:', await page.locator('#toast').textContent());
 execFileSync('powershell', ['-NoProfile', '-Command', "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object System.Drawing.Bitmap $b.Width,$b.Height; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save('dist/asztal.png')"]);
+await page.evaluate(() => desktop.type(' közvetlen').then(() => console.log('ok'), (e) => { window.typeError = e.message; }));
+console.log('közvetlen beírás hibája:', await page.evaluate(() => window.typeError));
 keys('^a^c'); await sleep(500);
 const clip = execFileSync('powershell', ['-NoProfile', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Clipboard'], { encoding: 'utf8' });
 console.log('Jegyzettömb:', clip.trim());

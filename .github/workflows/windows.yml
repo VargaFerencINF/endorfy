@@ -16,7 +16,9 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -y nsis gcc-mingw-w64-x86-64
       - run: npm ci
       - run: npm test
+      # Gyors tömörítés; a kiadott telepítő ugyanez, csak kisebbre csomagolva
       - run: npm run installer
+        env: { FAST: 1 }
       - uses: actions/upload-artifact@v4
         with: { name: telepito, path: dist/*.exe, compression-level: 0 }
   windows:
