@@ -16,7 +16,7 @@ async function get(fetch, url, headers) {
 async function download({ current, fetch, dir, progress = () => {} }) {
   const release = await (await get(fetch, LATEST, { Accept: 'application/vnd.github+json' })).json(), version = /^v(\d+\.\d+\.\d+)$/.exec(release?.tag_name ?? '')?.[1];
   if (!version || !newer(version, current)) throw new Error('Nincs ennél újabb változat.');
-  const name = `Kopogo-telepito-${version}.exe`, asset = (n) => { const url = release.assets?.find((a) => a.name === n)?.browser_download_url; if (url !== `${FILES}v${version}/${n}`) throw new Error('Az új változat még nem teljes. Próbáld pár perc múlva.'); return url; };
+  const name = `Arclight-telepito-${version}.exe`, asset = (n) => { const url = release.assets?.find((a) => a.name === n)?.browser_download_url; if (url !== `${FILES}v${version}/${n}`) throw new Error('Az új változat még nem teljes. Próbáld pár perc múlva.'); return url; };
   const exeUrl = asset(name), sums = await (await get(fetch, asset('SHA256SUMS.txt'))).text();
   const expected = sums.split('\n').map((l) => /^([0-9a-f]{64})\s+\*?(\S+)$/i.exec(l.trim())).find((m) => m && path.basename(m[2]) === name)?.[1].toLowerCase();
   if (!expected) throw new Error('Az új változathoz nincs ellenőrző összeg, ezért nem telepítem.');

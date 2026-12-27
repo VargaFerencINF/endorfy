@@ -303,7 +303,7 @@ async function startAudio() {
   const attempt = ++sourceTry, id = pick.startsWith('out:') ? pick.slice(4) : '';
   if (id && !(await desktop.outputs()).some((o) => o.id === id)) { state.audioSource = 'auto'; toast('A korábban választott hangkimenet most nem érhető el, ezért az alapértelmezettet figyelem.', true); return startAudio(); }
   nativeAsked = true;
-  if (!await desktop.audio(id)) { nativeAsked = false; throw new Error('Nem sikerült elindítani a hang figyelését. Indítsd újra a Kopogót.'); }
+  if (!await desktop.audio(id)) { nativeAsked = false; throw new Error('Nem sikerült elindítani a hang figyelését. Indítsd újra az Arclightot.'); }
   if (attempt !== sourceTry || currentNeed() !== 'audio') { nativeAsked = false; await desktop.audio(null); return undefined; }
   await listSources();
   const o = outputs.find((x) => (id ? x.id === id : x.main));
@@ -477,7 +477,7 @@ const icon = (id) => { const t = document.createElement('template'); t.innerHTML
 const HINTS = {
   hw: 'Ezek az effektek a billentyűzetben futnak, a program nélkül is megmaradnak. A rajz csak közelítés.',
   paint: 'Kattints vagy húzd végig az egeret a billentyűkön. Jobb gombbal törölsz. A program nélkül csak mentés után marad meg.',
-  live: desktop ? 'Az élő effekt addig fut, amíg a Kopogó fut, a háttérben is. Utána visszatér a billentyűzet saját fénye.' : 'Az élő effekt addig fut, amíg ez az ablak nyitva van. Utána visszatér a billentyűzet saját fénye.',
+  live: desktop ? 'Az élő effekt addig fut, amíg az Arclight fut, a háttérben is. Utána visszatér a billentyűzet saját fénye.' : 'Az élő effekt addig fut, amíg ez az ablak nyitva van. Utána visszatér a billentyűzet saját fénye.',
   keys: 'Válaszd ki a billentyűt vagy a tekerőt, amelyiknek más feladatot adnál.',
   macros: 'A makrókat a Kiosztás fülön rendelheted billentyűhöz.', auto: 'Profil- és fényváltás magától, amikor kell.', extras: 'Hangok, időzítő, játékok és statisztika.', settings: '', mouse: 'Logitech G102 és G203 LIGHTSYNC.', games: 'A játék eseményei a billentyűzeten.',
 };
@@ -687,7 +687,7 @@ function gamesPanel() {
     h('div', { class: 'cols even' }, card('wot'), h('div', { class: 'stack' }, card('cs2'), card('wrc'))),
     h('div', { class: 'below card stack' }, h('h2', {}, 'Védett mód'),
       h('p', {}, safe ? (safe === 'mindig' ? 'Folyamatosan be van kapcsolva.' : `Most be van kapcsolva, mert fut: ${safe}`) : 'Most ki van kapcsolva, mert nem fut védett játék.'),
-      h('p', { class: 'soft' }, 'Csalásvédelemmel futó játék mellett a Kopogó nem figyeli a billentyűket és az egeret, nem ír be szöveget, és nem nézi a képernyőt. A fények, a zene és a játék saját adatai tovább működnek. A leütésre és kattintásra induló fények ilyenkor szünetelnek.'),
+      h('p', { class: 'soft' }, 'Csalásvédelemmel futó játék mellett az Arclight nem figyeli a billentyűket és az egeret, nem ír be szöveget, és nem nézi a képernyőt. A fények, a zene és a játék saját adatai tovább működnek. A leütésre és kattintásra induló fények ilyenkor szünetelnek.'),
       h('p', { class: 'soft' }, 'A billentyűzetbe feltöltött makrókat a billentyűzet maga futtatja, ezeket a védett mód nem kapcsolja ki. Online játékban ne használd őket.'),
       native() && h('div', { class: 'row' }, 'Mikor legyen bekapcsolva', select(g.safe, [['auto', 'Magától, védett játéknál'], ['always', 'Mindig']], (v) => { g.safe = v; persist(); sendGames().catch(fail); }, { 'aria-label': 'Védett mód' })),
       native() && h('div', { class: 'row' }, 'További játék', exe, h('button', { class: 'cap', onclick: add }, 'Hozzáadás')),
@@ -849,8 +849,11 @@ function settingsPanel() {
         setting('Feliratok nyelve', 'A rajz feliratai, és a szövegből készülő makrók kiosztása.', select(state.legend, Object.entries(LEGENDS).map(([id, x]) => [id, x.name]), (v) => { state.legend = v; persist(); render(); }, { 'aria-label': 'Feliratok nyelve' })),
         desktop && setting('Indítás a Windowszal', 'Bejelentkezéskor a háttérben indul, csak a tálcaikon látszik.', prefBox('autostart', 'Indítás a Windowszal')),
         desktop && setting('Futás a háttérben', 'Az ablak bezárása után is működnek az élő fények és az okos billentyűk. Kilépni a tálcaikon menüjéből lehet.', prefBox('keepRunning', 'Futás a háttérben')),
+        desktop?.osd && setting('Kijelzés a képernyőn', 'Profil-, DPI- és fényváltáskor egy pillanatra felirat jelenik meg. Csalásvédelemmel futó játékban nem.', h('div', { class: 'row' },
+          state.osd.on && select(state.osd.place, [['bottom', 'Lent középen'], ['bottom-left', 'Bal lent'], ['bottom-right', 'Jobb lent'], ['top', 'Fent középen'], ['top-left', 'Bal fent'], ['top-right', 'Jobb fent']], (v) => { state.osd.place = v; persist(); osd('light', 'Itt jelenik meg', { test: true }); }, { 'aria-label': 'Kijelzés helye' }),
+          h('input', { type: 'checkbox', 'aria-label': 'Kijelzés a képernyőn', checked: state.osd.on, onchange: (e) => { state.osd.on = e.target.checked; persist(); render(); osd('light', 'Kijelzés bekapcsolva', { test: true }); } }))),
         desktop && setting('Okos billentyűk jelzése', 'Ha egy okos billentyű nem reagál, válts a másikra, és töltsd fel újra a kiosztást.', select(state.signal, [['f13', 'F13 és társai'], ['combo', 'Ctrl+Alt+Shift+F1 és társai']], (v) => { state.signal = v; keysChanged(); }, { 'aria-label': 'Okos billentyűk jelzése' })),
-        setting('Profil mentése fájlba', 'Fények, kiosztás és makrók együtt.', h('button', { class: 'cap', onclick: () => download(`kopogo-${profile().name.replace(/[^\p{L}\p{N}]+/gu, '-')}.json`, JSON.stringify(profile(), null, 2)) }, 'Exportálás')),
+        setting('Profil mentése fájlba', 'Fények, kiosztás és makrók együtt.', h('button', { class: 'cap', onclick: () => download(`arclight-${profile().name.replace(/[^\p{L}\p{N}]+/gu, '-')}.json`, JSON.stringify(profile(), null, 2)) }, 'Exportálás')),
         setting('Profil betöltése fájlból', 'Új profilként kerül a listába.', h('button', { class: 'cap', onclick: () => { const f = h('input', { type: 'file', accept: '.json,application/json', onchange: guard(async () => {
           let raw; try { raw = JSON.parse(await f.files[0].text()); } catch { throw new Error('Ez a fájl nem olvasható profil.'); }
           const p = cleanProfile(raw); state.profiles.push(p); refreshSlots(); switchProfile(p.id); toast(`${p.name} betöltve`);
@@ -883,7 +886,7 @@ function updateDialog() {
     updating = ({ done, total, stage }) => { if (total) bar.style.setProperty('--p', `${(done / total) * 100}%`); note.textContent = stage === 'install' ? 'Telepítés, mindjárt újraindul…' : `Letöltés: ${Math.round(done / 1048576)} / ${Math.round(total / 1048576)} MB`; };
     try { await desktop.update(); } catch (e) { note.className = 'error'; note.textContent = clean(e); bar.hidden = true; go.disabled = later.disabled = false; go.textContent = 'Újra'; }
   } }, 'Frissítés és újraindítás');
-  dlg.replaceChildren(h('form', { method: 'dialog' }, h('h2', {}, `Kopogó ${x.version}`), h('ul', { tabindex: 0 }, x.notes.map((n) => h('li', {}, n))), note, bar, h('div', { class: 'row' }, go, later)));
+  dlg.replaceChildren(h('form', { method: 'dialog' }, h('h2', {}, `Arclight ${x.version}`), h('ul', { tabindex: 0 }, x.notes.map((n) => h('li', {}, n))), note, bar, h('div', { class: 'row' }, go, later)));
   dlg.onclose = null; dlg.oncancel = (e) => { if (go.disabled) e.preventDefault(); }; dlg.showModal(); go.focus();
 }
 let updating = null;
@@ -902,7 +905,11 @@ const hexDump = (a) => [...a].map((v) => v.toString(16).padStart(2, '0')).join('
 const diagnostics = () => JSON.stringify({ valtozat: VERSION, pid: kb.device.productId.toString(16), nev: kb.device.productName, caps: hexDump(kb.caps), profil: kb.profile, konfig: hexDump(kb.config), kiosztas: hexDump(kb.factoryMap), ledek: hexDump(kb.ledMap), helyek: posOf.size, billentyuk: keys.length }, null, 1);
 
 /* ---------- Profilok és billentyűleütések ---------- */
+// Felirat a képernyőn, amikor nem a program ablakában vagy
+const lamp = () => { const c = getComputedStyle(document.documentElement).getPropertyValue('--lamp').match(/[\d.]+/g); const raw = document.documentElement.style.getPropertyValue('--lamp').trim(); return /^#[0-9a-f]{6}$/i.test(raw) ? raw : c?.length >= 3 ? rgbToHex(c.slice(0, 3).map(Number)) : '#9fd8ff'; };
+const osd = (icon, title, more = {}) => { if (state.osd.on && desktop?.osd) desktop.osd({ icon, title, tone: lamp(), place: state.osd.place, ...more }).catch(() => {}); };
 function switchProfile(id, auto = false) {
+  if (id !== state.current) osd('profile', state.profiles.find((p) => p.id === id)?.name ?? '', { text: auto ? 'Profil, magától' : 'Profil' });
   stopRecording(); stopSource();
   if (!auto) returnTo = null;
   state.current = id; selected = null;
@@ -999,10 +1006,10 @@ function syncDesktop() {
     if (need === 'audio' && (nativeAudio() || state.audioSource.startsWith('mic:'))) startAudio().catch(fail); else desktop.resume();
   }
 }
-function setDark(v) { dark = v; render(); }
+function setDark(v) { if (v !== dark) osd(v ? 'dark' : 'light', v ? 'Fények lekapcsolva' : 'Fények felkapcsolva'); dark = v; render(); }
 async function startDesktop() {
   prefs = await desktop.prefs();
-  if (prefs.broken) toast('A Windows-funkciók nem töltődtek be, ezért a leütésfigyelés és a programkövetés nem működik. Telepítsd újra a Kopogót.', true);
+  if (prefs.broken) toast('A Windows-funkciók nem töltődtek be, ezért a leütésfigyelés és a programkövetés nem működik. Telepítsd újra az Arclightot.', true);
   if (prefs.panicKey === false) toast(`A vészleállítás billentyűit (${PANIC_KEYS}) egy másik program foglalja.`, true);
   displays = await desktop.displays();
   if (displays.some((d) => d.id === state.display)) desktop.useDisplay(state.display); else state.display = null;
@@ -1025,7 +1032,7 @@ async function startDesktop() {
   desktop.onHotkey(guard((id) => extras.runSmart(id.startsWith('m') ? state.mouse.saved[id.slice(1)] : profile().keymap[id])));
   desktop.onTray((m) => { if (m.profile) switchProfile(m.profile); else setDark(m.dark); });
   desktop.onApp((name) => {
-    if (name === 'kopogo.exe') return;
+    if (name === 'arclight.exe') return;
     extras.sawApp(name);
     const rule = state.auto.rules.find((r) => r.app === name && state.profiles.some((p) => p.id === r.profile));
     const target = rule?.profile ?? returnTo;
@@ -1048,7 +1055,7 @@ async function startDesktop() {
     desktop.quitReady();
   });
   desktop.onAudio?.((packet) => { if (source?.kind === 'native') source.packet = packet; });
-  addEventListener('kopogo-resume', async () => {
+  addEventListener('arclight-resume', async () => {
     const need = currentNeed();
     if (!need || source) return;
     // A képernyő figyelése néha csak másodszorra indul el
@@ -1083,12 +1090,12 @@ async function panic() {
   } catch (e) { problems.push(`Billentyűzet: ${e.message}`); }
   state.hwChanged = false; persist();
   const text = problems.length ? `Nem minden sikerült. ${problems.join(' ')} Húzd ki, és dugd vissza az eszközt.` : 'Az egér és a billentyűzet gyári beállításokkal működik.';
-  try { new Notification('Kopogó leállítva', { body: text }); } catch { /* értesítés nélkül is kilép */ }
+  try { new Notification('Arclight leállítva', { body: text }); } catch { /* értesítés nélkül is kilép */ }
   if (desktop) { await new Promise((done) => setTimeout(done, 400)); desktop.quitReady(); return; }
   kb = null; busy = false; panicking = false; buildBoard(); render(); setStatus(); toast(text, problems.length > 0);
 }
-const extras = createExtras({ state, persist, render, profile, switchProfile, stopSource, setDark, isDark: () => dark, native, ask, usageName: (u) => usageName(u, state.legend), hslHex: (...a) => rgbToHex(hsl(...a)) });
-const mouse = createMouse({ state, persist, render, fail, input, profile, refreshSlots, ask, keyEditor, slotCode: (id) => (state.slots[id] === undefined ? null : slotCode(state.slots[id], state.signal)), smartEditor: extras.smartEditor, describe: (a) => describeAction(a, [], state.legend), hearing: () => !!source?.an, audioPicker });
+const extras = createExtras({ osd, state, persist, render, profile, switchProfile, stopSource, setDark, isDark: () => dark, native, ask, usageName: (u) => usageName(u, state.legend), hslHex: (...a) => rgbToHex(hsl(...a)) });
+const mouse = createMouse({ osd, state, persist, render, fail, input, profile, refreshSlots, ask, keyEditor, slotCode: (id) => (state.slots[id] === undefined ? null : slotCode(state.slots[id], state.signal)), smartEditor: extras.smartEditor, describe: (a) => describeAction(a, [], state.legend), hearing: () => !!source?.an, audioPicker });
 $('mouse').onclick = () => { stopRecording(); extras.endGame(); view = 'mouse'; render(); };
 navigator.getBattery?.().then((b) => { battery = b; }).catch(() => {});
 clock.onmessage = tick;

@@ -1,6 +1,6 @@
 // Az egér: kapcsolat, fény, DPI, gombok és mentés a saját memóriájába.
 import { h, select, slider, toast } from '../app/ui.js';
-import { hexToRgb, hsl } from '../lights/effects.js';
+import { hexToRgb, hsl, rgbToHex } from '../lights/effects.js';
 import { DPI_LEVELS, GamingMouse, MOUSE_PRODUCTS, MOUSE_USAGE_PAGE, MOUSE_VENDOR, memory } from './protocol.js';
 import { BUTTON_NAMES, CLICKS, MOUSE_MEDIA, SPECIAL, decodeButton, describeButton, encodeButton } from './buttons.js';
 import { CLICK_EFFECTS, DPI_COLORS, clickMouse } from '../lights/reactions.js';
@@ -30,7 +30,7 @@ export function createMouse(app) {
   /* ---------- Kapcsolat ---------- */
   const filters = MOUSE_PRODUCTS.map((productId) => ({ vendorId: MOUSE_VENDOR, productId, usagePage: MOUSE_USAGE_PAGE }));
   const matches = (d) => d.vendorId === MOUSE_VENDOR && MOUSE_PRODUCTS.includes(d.productId) && (d.collections ?? []).some((c) => c.usagePage === MOUSE_USAGE_PAGE);
-  // A G HUB és a Kopogó egyszerre nem kezelheti az egeret
+  // A G HUB és az Arclight egyszerre nem kezelheti az egeret
   const hubRuns = async () => !!(await window.desktop?.hubRunning?.().catch(() => false));
   let hub = false;
   function attach(device) {
@@ -109,6 +109,7 @@ export function createMouse(app) {
     if (value === dpi) return;
     dpi = value;
     const note = document.getElementById('dpi-now'); if (note) note.textContent = dpiText();
+    app.osd('dpi', `${value} DPI`, { level, count, tone: level >= 0 ? rgbToHex(DPI_COLORS[level % DPI_COLORS.length]) : undefined });
     if (state.dpiLight && level >= 0) shown = { level, count, until: performance.now() + 1500 };
   }
   // Az egér jelzi a váltást; ha egy változata mégsem, a ritka lekérdezés akkor is észreveszi
@@ -244,9 +245,9 @@ export function createMouse(app) {
         ['static', 'breathing'].includes(w.mode) && h('label', { class: 'row' }, 'Szín', color(w.color, (v) => { w.color = v; }, 'Egér színe')),
         w.mode !== 'static' && [slider('Sebesség', 21 - w.period / 1000, [1, 20, 1], (v) => `${v}/20`, (v) => { w.period = (21 - v) * 1000; persist(); }), slider('Fényerő', w.brightness, [5, 100, 5], percent, (v) => { w.brightness = v; persist(); })],
         w.mode === 'wave' && h('div', { class: 'row' }, 'Irány', [[true, 'Jobbra'], [false, 'Balra']].map(([v, n]) => h('button', { class: 'cap', pressed: w.right === v, onclick: () => { w.right = v; persist(); render(); } }, n))),
-        h('p', { class: 'soft' }, 'Az egér maga futtatja, a Kopogó bezárása után is megmarad, amíg ki nem húzod.'),
+        h('p', { class: 'soft' }, 'Az egér maga futtatja, az Arclight bezárása után is megmarad, amíg ki nem húzod.'),
         ms?.info && ['static', 'breathing', 'cycle'].includes(w.mode) && h('button', { class: 'cap', onclick: () => { memory.setLight(draft, { ...w, color: hexToRgb(w.color) }); render(); toast('Bekerült a tervezetbe. A mentéshez kattints lent a Mentés az egérre gombra.'); } }, 'Ezt jegyezze meg az egér is')],
-      off: () => [h('p', { class: 'soft' }, 'Az egér sötét marad, amíg a Kopogó fut.')],
+      off: () => [h('p', { class: 'soft' }, 'Az egér sötét marad, amíg az Arclight fut.')],
     };
     return h('div', { class: 'card stack' }, h('h2', {}, 'Fény'), h('div', { class: 'segments', role: 'group', 'aria-label': 'Egér fénye' }, LIGHTS.map(([id, name]) => h('button', { class: 'segment', pressed: m.light === id, onclick: () => { m.light = id; persist(); render(); } }, name))), body[m.light]());
   }

@@ -66,7 +66,7 @@ export function createExtras(app) {
     if (!timer.nuked) { alarmUntil = performance.now() + 6000; playChime(); }
     const text = rest ? 'Vége a szünetnek, folytathatod.' : repeat ? 'Letelt az idő, tarts 5 perc szünetet.' : 'Letelt az idő.';
     toast(text);
-    try { new Notification('Kopogó', { body: text, silent: true }); } catch { /* böngészőben engedély nélkül nincs értesítés */ }
+    try { new Notification('Arclight', { body: text, silent: true }); } catch { /* böngészőben engedély nélkül nincs értesítés */ }
     if (repeat) { const w = work ?? minutes; startTimer(rest ? w : 5, true, !rest); timer.work = w; } else { timer = null; render(); }
   }
   const timerLeft = () => (timer ? Math.max(0, timer.end - Date.now()) / timer.length : 0);
@@ -110,7 +110,7 @@ export function createExtras(app) {
       case 'profile': if (state.profiles.some((p) => p.id === a.value)) app.switchProfile(a.value); else toast('Ez a profil már nem létezik.', true); break;
       case 'next': { const i = state.profiles.findIndex((p) => p.id === state.current); app.switchProfile(state.profiles[(i + 1) % state.profiles.length].id); break; }
       case 'dark': app.setDark(!app.isDark()); break;
-      case 'brighter': case 'dimmer': l.bright = Math.max(10, Math.min(100, l.bright + (a.do === 'brighter' ? 15 : -15))); persist(); render(); break;
+      case 'brighter': case 'dimmer': l.bright = Math.max(10, Math.min(100, l.bright + (a.do === 'brighter' ? 15 : -15))); app.osd('light', 'Fényerő', { value: l.bright }); persist(); render(); break;
       case 'tank': case 'tank2': case 'boom': case 'duel': case 'air': case 'mines': case 'nuke': case 'huey': case 'jungle': case 'napalm': playScene(a.do); break;
       case 'surprise': surprise(); break;
       case 'timer': if (timer) stopTimer(); else startTimer(Number(a.value) || 25); break;
@@ -135,7 +135,7 @@ export function createExtras(app) {
       a.do === 'profile' && select(a.value, state.profiles.map((p) => [p.id, p.name]), (v) => put({ ...a, value: v }), { 'aria-label': 'Profil' }),
       a.do === 'timer' && h('label', { class: 'row' }, 'Hány perc', h('input', { type: 'number', min: 1, max: 600, value: a.value, onchange: (e) => put({ ...a, value: String(Math.max(1, Math.min(600, Number(e.target.value) || 25))) }) })),
       RISKY.includes(a.do) && !a.trusted && h('div', { class: 'stack' }, h('p', {}, 'Ez importált profilból jött. Nézd meg, mit csinál, és csak akkor engedélyezd, ha megbízol benne.'), h('button', { class: 'cap', onclick: () => put({ ...a, trusted: true }) }, 'Engedélyezés')),
-      h('p', { class: 'soft' }, 'Csak akkor működik, amikor a Kopogó fut. A háttérben is futhat.'),
+      h('p', { class: 'soft' }, 'Csak akkor működik, amikor az Arclight fut. A háttérben is futhat.'),
     ];
   }
 
@@ -157,7 +157,7 @@ export function createExtras(app) {
       !native && h('p', {}, 'A programhoz kötött profil és az elalvás a telepített Windows-programban működik, böngészőben nem.'),
       h('div', { class: 'cols' },
         h('div', { class: 'stack card' }, h('h2', {}, 'Profil programonként'),
-          h('p', { class: 'soft' }, 'Ha a megadott program kerül előtérbe, a Kopogó átvált a hozzá tartozó profilra, utána pedig vissza.'),
+          h('p', { class: 'soft' }, 'Ha a megadott program kerül előtérbe, az Arclight átvált a hozzá tartozó profilra, utána pedig vissza.'),
           a.rules.length > 0 && h('table', { class: 'events' }, h('tbody', {}, a.rules.map((r) => h('tr', {}, h('td', {}, r.app), h('td', {}, state.profiles.find((p) => p.id === r.profile)?.name ?? 'Törölt profil'),
             h('td', {}, h('button', { class: 'quiet', 'aria-label': `${r.app} szabály törlése`, onclick: () => { a.rules = a.rules.filter((x) => x !== r); persist(); render(); } }, 'Törlés')))))),
           h('div', { class: 'row' }, name, h('datalist', { id: 'apps' }, seenApps.map((x) => h('option', { value: x }))), select(target, state.profiles.map((p) => [p.id, p.name]), (v) => { target = v; }, { 'aria-label': 'Profil ehhez a programhoz' }), h('button', { class: 'cap', onclick: add }, 'Hozzáadás')),

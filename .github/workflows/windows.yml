@@ -36,11 +36,11 @@ jobs:
         env: { FAST: "${{ inputs.final && '0' || '1' }}" }
       - uses: actions/upload-artifact@v4
         with:
-          name: kopogo
+          name: arclight
           compression-level: 0
           path: |
             dist/*.exe
-            dist/kopogo.html
+            dist/arclight.html
   windows:
     name: Próba Windowson
     needs: build
@@ -52,7 +52,7 @@ jobs:
         with: { node-version: 22 }
       - run: npm install --no-save --ignore-scripts playwright-core esbuild
       - uses: actions/download-artifact@v4
-        with: { name: kopogo, path: dist }
+        with: { name: arclight, path: dist }
       # Virtuális hangkártya a próbagépre, hogy a zenefigyelés valódi hanggal próbálható legyen
       - id: sound
         continue-on-error: true

@@ -4,11 +4,11 @@ Unicode true
 !include "x64.nsh"
 !include "FileFunc.nsh"
 ManifestDPIAware true
-!define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Kopogo"
-Name "Kopogó"
+!define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Arclight"
+Name "Arclight"
 OutFile "${OUT}"
-InstallDir "$LOCALAPPDATA\Programs\Kopogo"
-InstallDirRegKey HKCU "Software\Kopogo" "Path"
+InstallDir "$LOCALAPPDATA\Programs\Arclight"
+InstallDirRegKey HKCU "Software\Arclight" "Path"
 RequestExecutionLevel user
 !ifdef FAST
   SetCompressor zlib
@@ -17,8 +17,8 @@ RequestExecutionLevel user
   SetCompressorDictSize 64
 !endif
 VIProductVersion "${VERSION}.0"
-VIAddVersionKey "ProductName" "Kopogó"
-VIAddVersionKey "FileDescription" "Kopogó telepítő"
+VIAddVersionKey "ProductName" "Arclight"
+VIAddVersionKey "FileDescription" "Arclight telepítő"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "Nem hivatalos program, az Endorfyhoz nincs köze"
@@ -44,13 +44,13 @@ VIAddVersionKey "LegalCopyright" "Nem hivatalos program, az Endorfyhoz nincs kö
 BrandingText " "
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
-!define MUI_WELCOMEPAGE_TITLE "Kopogó ${VERSION}"
+!define MUI_WELCOMEPAGE_TITLE "Arclight ${VERSION}"
 !define MUI_WELCOMEPAGE_TEXT "Fények, jelenetek és gombkiosztás az Endorfy billentyűzetedhez és a Logitech G102 egeredhez.$\r$\n$\r$\nCsak a te felhasználódhoz települ, rendszergazdai jog nem kell hozzá. Ha frissítesz, a profiljaid megmaradnak.$\r$\n$\r$\nTelepítés előtt lépj ki a gyári Endorfy programból és a Logitech G HUB-ból."
 !define MUI_FINISHPAGE_TITLE "Kész, kezdheted"
-!define MUI_FINISHPAGE_TEXT "A Kopogó települt. Később a Start menüből vagy az asztali ikonnal indítható, frissíteni pedig a programon belül, egy gombbal tudod."
+!define MUI_FINISHPAGE_TEXT "Az Arclight települt. Később a Start menüből vagy az asztali ikonnal indítható, frissíteni pedig a programon belül, egy gombbal tudod."
 !define MUI_FINISHPAGE_NOREBOOTSUPPORT
-!define MUI_FINISHPAGE_RUN "$INSTDIR\Kopogo.exe"
-!define MUI_FINISHPAGE_RUN_TEXT "Kopogó indítása"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\Arclight.exe"
+!define MUI_FINISHPAGE_RUN_TEXT "Arclight indítása"
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW WelcomeShow
 !insertmacro MUI_PAGE_WELCOME
 !define MUI_PAGE_HEADER_TEXT "Telepítés"
@@ -117,23 +117,23 @@ FunctionEnd
 
 Function .onInit
   ${IfNot} ${RunningX64}
-    MessageBox MB_ICONSTOP "A Kopogó 64 bites Windows 10-et vagy újabbat igényel."
+    MessageBox MB_ICONSTOP "Az Arclight 64 bites Windows 10-et vagy újabbat igényel."
     Abort
   ${EndIf}
 FunctionEnd
 
 ; A futó programot megkéri, hogy lépjen ki (visszaadja a fényeket), és csak végső esetben állítja le
-!macro StopApp
-  nsExec::ExecToStack 'cmd /d /c tasklist /FI "IMAGENAME eq Kopogo.exe" /NH | find /I "Kopogo.exe"'
+!macro StopExe EXE FOLDER
+  nsExec::ExecToStack 'cmd /d /c tasklist /FI "IMAGENAME eq ${EXE}" /NH | find /I "${EXE}"'
   Pop $0
   Pop $1
   ${If} $0 == 0
-    ${If} ${FileExists} "$INSTDIR\resources\app\updater.cjs"
-      nsExec::Exec '"$INSTDIR\Kopogo.exe" --quit'
+    ${If} ${FileExists} "${FOLDER}\resources\app\updater.cjs"
+      nsExec::Exec '"${FOLDER}\${EXE}" --quit'
       Pop $0
       ${For} $2 1 16
         Sleep 500
-        nsExec::ExecToStack 'cmd /d /c tasklist /FI "IMAGENAME eq Kopogo.exe" /NH | find /I "Kopogo.exe"'
+        nsExec::ExecToStack 'cmd /d /c tasklist /FI "IMAGENAME eq ${EXE}" /NH | find /I "${EXE}"'
         Pop $0
         Pop $1
         ${If} $0 != 0
@@ -141,36 +141,49 @@ FunctionEnd
         ${EndIf}
       ${Next}
     ${Else}
-      nsExec::Exec 'taskkill /IM Kopogo.exe'
+      nsExec::Exec 'taskkill /IM ${EXE}'
       Pop $0
       Sleep 2000
     ${EndIf}
-    nsExec::Exec 'taskkill /F /IM Kopogo.exe'
+    nsExec::Exec 'taskkill /F /IM ${EXE}'
     Pop $0
     Sleep 500
   ${EndIf}
 !macroend
 
 Section
-  !insertmacro StopApp
+  !insertmacro StopExe "Arclight.exe" "$INSTDIR"
+  ; A program 3.1 előtt Kopogó néven települt: a régit szabályosan eltávolítja, a profilok az AppData mappában maradnak
+  ReadRegStr $R0 HKCU "Software\Kopogo" "Path"
+  ${If} $R0 != ""
+  ${AndIf} ${FileExists} "$R0\Eltavolitas.exe"
+    ReadRegStr $R1 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "hu.kopogo.app"
+    !insertmacro StopExe "Kopogo.exe" "$R0"
+    ExecWait '"$R0\Eltavolitas.exe" /S _?=$R0'
+    Delete "$R0\Eltavolitas.exe"
+    RMDir "$R0"
+    ${If} $R1 != ""
+      WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "hu.arclight.app" '"$INSTDIR\Arclight.exe" --hidden'
+    ${EndIf}
+  ${EndIf}
   ; Csak a saját korábbi programmappánkat cseréljük le.
-  ${If} ${FileExists} "$INSTDIR\Kopogo.exe"
+  ${If} ${FileExists} "$INSTDIR\Arclight.exe"
     RMDir /r "$INSTDIR\resources"
     RMDir /r "$INSTDIR\locales"
   ${EndIf}
   SetOutPath "$INSTDIR"
   File /r "${SOURCE}/*.*"
   WriteUninstaller "$INSTDIR\Eltavolitas.exe"
-  CreateShortcut "$SMPROGRAMS\Kopogó.lnk" "$INSTDIR\Kopogo.exe"
-  CreateShortcut "$SMPROGRAMS\Kopogó visszaállítás.lnk" "$INSTDIR\Kopogo.exe" "--reset"
-  CreateShortcut "$DESKTOP\Kopogó.lnk" "$INSTDIR\Kopogo.exe"
-  WriteRegStr HKCU "Software\Kopogo" "Path" "$INSTDIR"
-  WriteRegStr HKCU "${KEY}" "DisplayName" "Kopogó"
+  CreateShortcut "$SMPROGRAMS\Arclight.lnk" "$INSTDIR\Arclight.exe"
+  CreateShortcut "$SMPROGRAMS\Arclight visszaállítás.lnk" "$INSTDIR\Arclight.exe" "--reset"
+  CreateShortcut "$DESKTOP\Arclight.lnk" "$INSTDIR\Arclight.exe"
+  WriteRegStr HKCU "Software\Arclight" "Path" "$INSTDIR"
+  WriteRegStr HKCU "${KEY}" "DisplayName" "Arclight"
   WriteRegStr HKCU "${KEY}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "${KEY}" "Publisher" "Kopogó"
+  WriteRegStr HKCU "${KEY}" "Publisher" "Arclight"
   WriteRegStr HKCU "${KEY}" "URLInfoAbout" "https://github.com/VargaFerencINF/endorfy"
   WriteRegDWORD HKCU "${KEY}" "EstimatedSize" ${SIZE}
-  WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\Kopogo.exe"
+  WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\Arclight.exe"
   WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Eltavolitas.exe"'
   WriteRegStr HKCU "${KEY}" "QuietUninstallString" '"$INSTDIR\Eltavolitas.exe" /S'
@@ -180,20 +193,20 @@ Section
   ${GetParameters} $0
   ${GetOptions} $0 "/RUN" $1
   ${IfNot} ${Errors}
-    Exec '"$INSTDIR\Kopogo.exe"'
+    Exec '"$INSTDIR\Arclight.exe"'
   ${EndIf}
 SectionEnd
 
 Section "Uninstall"
-  !insertmacro StopApp
+  !insertmacro StopExe "Arclight.exe" "$INSTDIR"
   ; Az automatikus indítás bejegyzése (a profilok megmaradnak az AppData mappában).
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "hu.kopogo.app"
-  Delete "$SMPROGRAMS\Kopogó.lnk"
-  Delete "$SMPROGRAMS\Kopogó visszaállítás.lnk"
-  Delete "$DESKTOP\Kopogó.lnk"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "hu.arclight.app"
+  Delete "$SMPROGRAMS\Arclight.lnk"
+  Delete "$SMPROGRAMS\Arclight visszaállítás.lnk"
+  Delete "$DESKTOP\Arclight.lnk"
   !include "${FILELIST}"
   Delete "$INSTDIR\Eltavolitas.exe"
   RMDir "$INSTDIR"
   DeleteRegKey HKCU "${KEY}"
-  DeleteRegKey HKCU "Software\Kopogo"
+  DeleteRegKey HKCU "Software\Arclight"
 SectionEnd

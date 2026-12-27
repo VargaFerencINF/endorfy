@@ -11,10 +11,12 @@ const VENDOR_ID = 0x3299;
 let win32 = null;
 if (process.platform === 'win32') { try { win32 = require('./win32.cjs'); } catch (e) { console.error('A Windows-funkciók nem érhetők el:', e); } }
 
-if (process.env.KOPOGO_DATA) app.setPath('userData', process.env.KOPOGO_DATA);
+// A program 3.1 előtt Kopogó volt: aki onnan jön, annak a profiljai a régi mappában vannak, és ott is maradnak
+const oldData = path.join(app.getPath('appData'), 'Kopogo');
+app.setPath('userData', process.env.ARCLIGHT_DATA ?? (fs.existsSync(path.join(oldData, 'Local Storage')) ? oldData : path.join(app.getPath('appData'), 'Arclight')));
 // --quit: a telepítő kéri meg a futó programot, hogy szabályosan álljon le
 if (!app.requestSingleInstanceLock() || process.argv.includes('--quit')) app.exit(0);
-app.setAppUserModelId('hu.kopogo.app');
+app.setAppUserModelId('hu.arclight.app');
 
 let win, tray, quitting = false, displayId = null, trayInfo = { profiles: [], current: null, dark: false };
 const prefsFile = () => path.join(app.getPath('userData'), 'ablak.json');
@@ -46,6 +48,7 @@ function checkSafe() {
   const next = safeSet.mode === 'always' ? 'mindig' : names.length ? games.protectedGame(names, safeSet.apps) : win32 && safe !== 'mindig' ? safe : null;
   if (next === safe) return;
   safe = next;
+  if (safe) closeOsd();
   watch(wanted);
   send('safe', safe);
 }
@@ -64,7 +67,7 @@ function watch(what) {
 function drawTray() {
   if (!tray) return;
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Kopogó megnyitása', click: show },
+    { label: 'Arclight megnyitása', click: show },
     { type: 'separator' },
     ...trayInfo.profiles.map((p) => ({ label: p.name, type: 'radio', checked: p.id === trayInfo.current, click: () => send('tray', { profile: p.id }) })),
     { type: 'separator' },
@@ -94,7 +97,7 @@ const BACK = '#17181b';
 function createWindow(hidden) {
   const { max, ...bounds } = savedBounds() ?? { width: 1320, height: 900 };
   win = new BrowserWindow({
-    ...bounds, minWidth: 760, minHeight: 560, show: false, backgroundColor: BACK, title: 'Kopogó',
+    ...bounds, minWidth: 760, minHeight: 560, show: false, backgroundColor: BACK, title: 'Arclight',
     titleBarStyle: 'hidden', titleBarOverlay: { color: '#00000000', symbolColor: '#c9ccd3', height: 48 }, // a fejléc a felület része, csak a három ablakgomb a Windowsé
     icon: path.join(__dirname, 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' },
@@ -108,8 +111,8 @@ function createWindow(hidden) {
   win.once('ready-to-show', () => { if (!hidden) win.show(); });
   // Az ablak sosem szűnik meg magától: előbb a felület befejezi az írást, és visszaadja a fényeket
   win.on('close', (e) => { e.preventDefault(); if (!quitting) { if (prefs.keepRunning && tray) win.hide(); else app.quit(); } });
-  win.on('closed', () => app.quit());
-  win.loadFile(path.join(__dirname, 'kopogo.html'));
+  win.on('closed', () => { closeOsd(); app.quit(); });
+  win.loadFile(path.join(__dirname, 'arclight.html'));
 }
 
 // Ctrl+Alt+Shift+K: gyári állapotba teszi az eszközöket, és kilép. Akkor is kilép, ha a felület nem válaszol.
@@ -142,13 +145,13 @@ app.on('before-quit', (e) => {
 
 // A Windows csak így írja a program nevét és ikonját az értesítésekre
 function markShortcut() {
-  const link = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Kopogó.lnk');
-  try { if (fs.existsSync(link) && shell.readShortcutLink(link).appUserModelId !== 'hu.kopogo.app') shell.writeShortcutLink(link, 'update', { target: process.execPath, appUserModelId: 'hu.kopogo.app' }); } catch (e) { console.error('Parancsikon:', e.message); }
+  const link = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Arclight.lnk');
+  try { if (fs.existsSync(link) && shell.readShortcutLink(link).appUserModelId !== 'hu.arclight.app') shell.writeShortcutLink(link, 'update', { target: process.execPath, appUserModelId: 'hu.arclight.app' }); } catch (e) { console.error('Parancsikon:', e.message); }
 }
 app.whenReady().then(() => {
   loadPrefs();
   nativeTheme.themeSource = 'dark';
-  if (process.platform === 'win32') markShortcut();
+  if (process.platform === 'win32') { markShortcut(); if (prefs.autostart) app.setLoginItemSettings({ openAtLogin: true, args: ['--hidden'] }); }
   const ses = session.defaultSession, ours = (d) => d?.vendorId === VENDOR_ID || (d?.vendorId === 0x046d && [0xc092, 0xc09d].includes(d.productId)); // billentyűzet, illetve G102/G203 egér
   ses.setPermissionCheckHandler((_, permission) => ['hid', 'media', 'clipboard-sanitized-write', 'notifications'].includes(permission));
   ses.setPermissionRequestHandler((_, permission, done) => done(['media', 'display-capture', 'clipboard-sanitized-write', 'notifications'].includes(permission)));
@@ -165,7 +168,7 @@ app.whenReady().then(() => {
 
   try {
     tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'icon.png')).resize({ width: 32, height: 32 }));
-    tray.setToolTip('Kopogó');
+    tray.setToolTip('Arclight');
     tray.on('click', show);
     drawTray();
   } catch (e) { tray = null; console.error('Nincs tálcaikon:', e); }
@@ -180,7 +183,7 @@ const handle = (channel, fn) => ipcMain.handle(channel, (e, arg) => { if (!own(e
 ipcMain.on('watch', (e, what) => { if (own(e)) watch(what ?? {}); });
 ipcMain.on('tray-info', (e, info) => { if (own(e)) { trayInfo = info; drawTray(); } });
 // A képernyő- és hangmegosztás felhasználói mozdulathoz kötött; újraindításkor ezt a program adja meg.
-ipcMain.on('resume', (e) => { if (own(e)) win.webContents.executeJavaScript("dispatchEvent(new Event('kopogo-resume'))", true).catch(() => {}); });
+ipcMain.on('resume', (e) => { if (own(e)) win.webContents.executeJavaScript("dispatchEvent(new Event('arclight-resume'))", true).catch(() => {}); });
 ipcMain.on('use-display', (e, id) => { if (own(e)) displayId = id; });
 handle('hotkeys', (list) => {
   if (panicking) return [];
@@ -226,13 +229,41 @@ handle('game-setup', async ({ game, on }) => {
   else if (game === 'wrc') games.setWrc(app.getPath('documents'), !!on);
 });
 handle('type', (text) => { if (safe) throw new Error('Védett játék fut, ezért most nem írok be szöveget.'); if (!win32) throw new Error('Szöveget csak Windowson tud beírni.'); return win32.typeText(String(text).slice(0, 5000), () => !!safe); });
+// Rövid felirat a képernyő sarkában profil-, DPI- vagy fényváltáskor. Csak arra a másfél másodpercre létezik az ablak,
+// kattintani nem lehet rá, és védett játék közben nem jelenik meg: az áttetsző felső ablakokat a csalásvédelmek figyelik.
+let osd = null, osdTimer = null;
+const closeOsd = () => { clearTimeout(osdTimer); if (osd && !osd.isDestroyed()) osd.destroy(); osd = null; };
+async function showOsd(d) {
+  if (safe) { closeOsd(); return false; }
+  const W = 340, H = 104, area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea, gap = 14;
+  const x = d.place?.endsWith('right') ? area.x + area.width - W - gap : d.place?.endsWith('left') ? area.x + gap : area.x + Math.round((area.width - W) / 2), y = d.place?.startsWith('top') ? area.y + gap : area.y + area.height - H - gap;
+  clearTimeout(osdTimer);
+  if (!osd) {
+    osd = new BrowserWindow({ x, y, width: W, height: H, show: false, frame: false, transparent: true, resizable: false, movable: false, focusable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, roundedCorners: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+    osd.setIgnoreMouseEvents(true); osd.setAlwaysOnTop(true, 'screen-saver');
+    const mine = osd; mine.on('closed', () => { if (osd === mine) osd = null; });
+    try { await mine.loadFile(path.join(__dirname, 'osd.html')); } catch { return false; }
+    if (osd !== mine || safe) { if (!mine.isDestroyed()) mine.destroy(); return false; }
+  }
+  osd.setBounds({ x, y, width: W, height: H }); osd.showInactive();
+  osd.webContents.executeJavaScript(`show(${JSON.stringify(d)})`).catch(() => {});
+  clearTimeout(osdTimer);
+  osdTimer = setTimeout(() => { osd?.webContents.executeJavaScript('hide()').catch(() => {}); osdTimer = setTimeout(closeOsd, 260); }, 1500);
+  return true;
+}
+handle('osd', (d) => {
+  if (!d || typeof d.title !== 'string') return false;
+  if (!d.test && win?.isFocused()) return false; // a program ablakában úgyis látszik
+  const num = (v) => (Number.isFinite(v) ? v : -1);
+  return showOsd({ title: d.title.slice(0, 60), text: String(d.text ?? '').slice(0, 60), icon: String(d.icon), tone: String(d.tone), count: num(d.count), level: num(d.level), value: num(d.value), place: String(d.place) });
+});
 let updating = false;
 handle('update', async () => {
   if (process.platform !== 'win32') throw new Error('A frissítés a telepített Windows-programban működik.');
   if (updating) throw new Error('A frissítés már fut.');
   updating = true;
   try {
-    const file = await updater.download({ current: app.getVersion(), fetch: (url, o) => net.fetch(url, { ...o, credentials: 'omit' }), dir: path.join(app.getPath('temp'), 'kopogo-frissites'), progress: (x) => send('update', x) });
+    const file = await updater.download({ current: app.getVersion(), fetch: (url, o) => net.fetch(url, { ...o, credentials: 'omit' }), dir: path.join(app.getPath('temp'), 'arclight-frissites'), progress: (x) => send('update', x) });
     // Csendben telepít, majd újraindítja a programot; addig ez szabályosan kilép, és visszaadja a fényeket
     spawn(file, ['/S', '/RUN'], { detached: true, stdio: 'ignore' }).unref();
     setTimeout(() => app.quit(), 400);

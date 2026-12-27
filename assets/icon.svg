@@ -1,5 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
-<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2ff5b4"/><stop offset=".52" stop-color="#35a0ff"/><stop offset="1" stop-color="#b354ff"/></linearGradient></defs>
-<rect x="12" y="12" width="232" height="232" rx="62" fill="url(#g)"/>
-<path d="M92 70v116M170 70l-74 60 74 56" fill="none" stroke="#15161a" stroke-width="27" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><defs><linearGradient id="a" x1="60" y1="60" x2="200" y2="200" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#45f5c0"/><stop offset=".5" stop-color="#3f9dff"/><stop offset="1" stop-color="#a55bff"/></linearGradient><radialGradient id="b" cx="128" cy="116" r="120" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#2d4f86"/><stop offset="1" stop-color="#15161a"/></radialGradient></defs><rect x="8" y="8" width="240" height="240" rx="58" fill="url(#b)"/><path d="M66 196v-66a62 62 0 0 1 124 0v66" fill="none" stroke="url(#a)" stroke-width="30" stroke-linecap="round"/><rect x="95" y="146" width="66" height="26" rx="10" fill="#fff"/></svg>

@@ -23,7 +23,7 @@ const open = async ({ desktop = true, store = {}, hub = 300, slow = 0, before = 
     window.desktop = { onKeys: reg('keys'), onSystem: reg('system'), onApp: reg('app'), onHotkey: reg('hotkey'), onTray: reg('tray'), onQuit: reg('quit'), onAudio: reg('audio'), onPanic: reg('panic'), onClick: reg('click'), onGame: reg('game'), onSafe: reg('safe'),
      games: async () => null, gameSetup: n, hubRunning: () => new Promise(r => setTimeout(() => r(!!window.hubOn), ${hub})), hubClose: n, audio: async () => true, outputs: async () => [], watch() {}, hotkeys: async (l) => { window.hk = l; return []; }, tray() {}, quitReady: () => ev.push(['QUIT', performance.now()|0, rat.pending ? 'MID-WRITE '+rat.pending.data.length : '']), open: n, type: n, displays: async () => [], useDisplay() {}, resume() {}, prefs: async () => ({ native: true, version: 'x' }) }; }
    addEventListener('DOMContentLoaded', () => new MutationObserver(() => toasts.push(document.getElementById('toast').textContent)).observe(document.getElementById('toast'), { childList: true, characterData: true, subtree: true }));`);
-  await page.goto(`file://${path.resolve('dist/kopogo.html')}`); page.click1 = (name) => page.getByRole('button', { name, exact: true }).click(); return page;
+  await page.goto(`file://${path.resolve('dist/arclight.html')}`); page.click1 = (name) => page.getByRole('button', { name, exact: true }).click(); return page;
 };
 const mem = (q) => q.evaluate(() => [...rat.sectors.get(1).subarray(44, 48)].join()), M = (q) => q.evaluate(() => JSON.parse(localStorage.kopogo).mouse);
 const start = async (o = {}) => { const q = await open({ store: { mouse: { enabled: true, smart: {} } }, hub: 0, ...o }); await q.waitForTimeout(700); await q.click1('Egér'); return q; };

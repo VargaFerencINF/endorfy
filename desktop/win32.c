@@ -1,4 +1,4 @@
-// Kis Windows-modul a Kopogóhoz (Node-API). Leütést nem rögzít és nem fog el:
+// Kis Windows-modul az Arclighthoz (Node-API). Leütést nem rögzít és nem fog el:
 // csak azt mondja meg, hogy egy adott billentyű éppen le van-e nyomva.
 #define WIN32_LEAN_AND_MEAN
 #define COBJMACROS

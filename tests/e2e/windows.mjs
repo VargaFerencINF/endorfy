@@ -10,15 +10,26 @@ import { chromium } from 'playwright-core';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (what, fn) => { for (let i = 0; i < 60; i++) { if (await fn()) { console.log('ok:', what); return; } await sleep(500); } throw new Error(`Nem teljesült: ${what}`); };
-const setup = path.resolve('dist', readdirSync('dist').find((f) => f.endsWith('.exe')));
-const dir = path.join(process.env.LOCALAPPDATA, 'Programs', 'Kopogo'), exe = path.join(dir, 'Kopogo.exe');
+const setup = path.resolve('dist', readdirSync('dist').find((f) => /^Arclight.*\.exe$/.test(f)));
+const dir = path.join(process.env.LOCALAPPDATA, 'Programs', 'Arclight'), exe = path.join(dir, 'Arclight.exe');
 
 const screen = (file) => execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object System.Drawing.Bitmap $b.Width,$b.Height; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save('${file}')`]);
-const running = () => execFileSync('tasklist', ['/FI', 'IMAGENAME eq Kopogo.exe', '/NH'], { encoding: 'utf8' }).includes('Kopogo.exe');
+const running = () => execFileSync('tasklist', ['/FI', 'IMAGENAME eq Arclight.exe', '/NH'], { encoding: 'utf8' }).includes('Arclight.exe');
 // A telepítő ablaka képernyőképhez, aztán csendes telepítés
 const wizard = spawn(setup, [], { stdio: 'ignore' }); await sleep(9000); screen('dist/telepito.png'); wizard.kill(); await sleep(1000);
-execFileSync(setup, ['/S'], { stdio: 'inherit' });
-await until('telepítve', () => existsSync(exe));
+// Átköltözés a régi névről: a valódi Kopogó 3.0.0 fut, van benne saját profil és automatikus indítás; a frissítés mindent megőriz
+const oldExe = path.join(process.env.LOCALAPPDATA, 'Programs', 'Kopogo', 'Kopogo.exe'), oldSetup = path.join(os.tmpdir(), 'kopogo-3.0.0.exe');
+execFileSync('curl', ['-fsSL', '--retry', '5', '--retry-all-errors', '-o', oldSetup, 'https://github.com/VargaFerencINF/endorfy/releases/download/v3.0.0/Kopogo-telepito-3.0.0.exe']);
+execFileSync(oldSetup, ['/S']); await until('a régi Kopogó települt', () => existsSync(oldExe));
+const oldApp = spawn(oldExe, ['--remote-debugging-port=9334'], { stdio: 'ignore' }); let oldBrowser;
+await until('a régi elindult', async () => { try { oldBrowser = await chromium.connectOverCDP('http://127.0.0.1:9334'); return oldBrowser.contexts()[0].pages().length > 0; } catch { return false; } });
+const oldPage = oldBrowser.contexts()[0].pages()[0]; await oldPage.getByRole('button', { name: 'Átnevezés', exact: true }).click(); await oldPage.locator('dialog input').fill('Megőrzött'); await oldPage.locator('dialog').getByRole('button', { name: 'Átnevezés' }).click(); await sleep(800);
+await oldPage.evaluate(() => desktop.prefs({ autostart: true })); await oldBrowser.close().catch(() => {});
+execFileSync(setup, ['/S', '/RUN'], { stdio: 'inherit' });
+await until('telepítve', () => existsSync(exe)); await until('átköltözés után magától elindult', running);
+assert.equal(oldApp.exitCode, 0, 'a régi szabályosan lépett ki'); assert.ok(!existsSync(oldExe), 'a régi program eltűnt');
+await sleep(3000); const runKey = execFileSync('reg', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'], { encoding: 'utf8' }); assert.match(runKey, /Arclight\.exe/); assert.doesNotMatch(runKey, /Kopogo\.exe/); console.log('ok: az automatikus indítás is átköltözött');
+spawn(exe, ['--quit'], { stdio: 'ignore' }); await until('kilépett', () => !running());
 // A 2.6.0 modja egy korábbi telepítésből: az első indításnak ki kell vennie
 const oldGame = mkdtempSync(path.join(os.tmpdir(), 'wot-')), oldMod = path.join(oldGame, 'mods', '2.4.2.2', 'kopogo.lights_1.0.0.wotmod');
 mkdirSync(path.dirname(oldMod), { recursive: true }); writeFileSync(oldMod, 'x'); writeFileSync(path.join(oldGame, 'paths.xml'), '<Path>./mods/2.4.2.2</Path>');
@@ -31,6 +42,10 @@ page.on('pageerror', (e) => errors.push(e.message));
 const prefs = await page.evaluate(() => desktop.prefs());
 console.log(prefs);
 assert.equal(prefs.native, true, 'a natív modul betöltődött');
+assert.equal(await page.evaluate(() => document.getElementById('profile').selectedOptions[0].text), 'Megőrzött'); console.log('ok: a régi profil megmaradt'); await page.evaluate(() => desktop.prefs({ autostart: false }));
+// Kijelzés a képernyőn: megjelenik, aztán az ablaka is megszűnik
+assert.equal(await page.evaluate(() => desktop.osd({ title: '1600 DPI', icon: 'dpi', tone: '#1ee66e', count: 4, level: 2, place: 'bottom', test: true })), true); await sleep(700); screen('dist/kijelzes.png');
+const windows = () => browser.contexts()[0].pages().filter((p) => p.url().includes('osd.html')).length; await until('a kijelzés eltűnt', () => windows() === 0);
 await until('a régi World of Tanks modot kivette', () => !existsSync(oldMod));
 
 const fake = (await build({ entryPoints: ['tests/helpers/fake.js'], bundle: true, write: false, format: 'iife', globalName: 'Fake' })).outputFiles[0].text;
@@ -73,7 +88,7 @@ await click('Utánfény');
 await click('Kiosztás'); await page.locator('.key[data-id="15"]').click(); await click('Okos billentyű');
 await page.getByLabel('Mit csináljon').selectOption('text'); await page.getByLabel('Beírandó szöveg').fill('Őrült írógép'); await page.locator('h1').click();
 await click('Automatika'); await sleep(1500);
-await page.screenshot({ path: 'dist/kopogo.png' });
+await page.screenshot({ path: 'dist/arclight.png' });
 await page.evaluate(() => { window.fired = 0; desktop.onHotkey(() => { window.fired++; }); });
 // Alacsony szintű leütés, ahogy egy valódi billentyűzettől érkezne (a SendKeys nem váltja ki a gyorsbillentyűket)
 const press = (vk, mods = []) => execFileSync('powershell', ['-NoProfile', '-EncodedCommand', Buffer.from(`Add-Type -Namespace N -Name K -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);'; $w=New-Object -ComObject WScript.Shell; [void]$w.AppActivate(${notepad.pid}); Start-Sleep -m 500; ${mods.map((m) => `[N.K]::keybd_event(${m},0,0,[UIntPtr]::Zero);`).join(' ')} [N.K]::keybd_event(${vk},0x64,0,[UIntPtr]::Zero); Start-Sleep -m 60; [N.K]::keybd_event(${vk},0x64,2,[UIntPtr]::Zero); ${mods.map((m) => `[N.K]::keybd_event(${m},0,2,[UIntPtr]::Zero);`).join(' ')}`, 'utf16le').toString('base64')], { stdio: 'inherit' });
@@ -136,7 +151,8 @@ await page.screenshot({ path: 'dist/vedett.png', fullPage: true });
 await page.evaluate(() => { window.clicks = 0; window.got = []; }); tap(); keys('qqqq'); await sleep(600);
 assert.deepEqual(await page.evaluate(() => [clicks, got.length]), [0, 0], 'védett módban nem figyel billentyűt és egeret');
 assert.match(await page.evaluate(() => desktop.type('x').then(() => 'beírta', (e) => e.message)), /Védett játék fut/);
-console.log('ok: védett módban nem figyel és nem ír be');
+assert.equal(await page.evaluate(() => desktop.osd({ title: 'x', test: true })), false, 'védett módban nincs kijelzés');
+console.log('ok: védett módban nem figyel, nem ír be és nem jelez ki');
 guard.kill();
 await until('utána a figyelés visszatér', async () => { tap(); await sleep(200); return page.evaluate(() => clicks > 0); });
 assert.deepEqual(errors, []);

@@ -34,7 +34,7 @@ function cleanAction(a, trusted) {
   return null;
 }
 export function cleanProfile(p, trusted = false) {
-  if (!p || typeof p !== 'object') throw new Error('Ez nem Kopogó-profil.');
+  if (!p || typeof p !== 'object') throw new Error('Ez nem Arclight-profil.');
   const d = newProfile(str(p.name, 'Névtelen'));
   d.light = ['hw', 'paint', 'live'].includes(p.light) ? p.light : d.light;
   const w = p.hw ?? {}, l = p.live ?? {};
@@ -67,7 +67,7 @@ function cleanExtras(raw) {
     sound: { on: s.on === true, style: Object.hasOwn(SOUND_STYLES, s.style) ? s.style : 'thock', volume: num(s.volume, 5, 100, 50), release: s.release !== false },
     stats: { on: t.on === true, total: num(t.total, 0, Infinity, 0), keys: counts(t.keys), days: counts(t.days) },
     best: counts(raw?.best), slots: counts(raw?.slots), signal: raw?.signal === 'combo' ? 'combo' : 'f13', uploaded: raw?.uploaded ?? {}, display: raw?.display ?? null, timerNuke: raw?.timerNuke === true,
-    mouse: { smart: cleanSmart(raw?.mouse?.smart), saved: cleanSmart(raw?.mouse?.saved ?? raw?.mouse?.smart), unconfirmed: Array.isArray(raw?.mouse?.unconfirmed?.profile) ? { pid: raw.mouse.unconfirmed.pid, profile: raw.mouse.unconfirmed.profile.map((v) => v & 255), saved: cleanSmart(raw.mouse.unconfirmed.saved) } : null, backup: raw?.mouse?.backup ?? {}, off: raw?.mouse?.off === true }, click: { on: raw?.click?.on !== false, left: Object.hasOwn(CLICK_EFFECTS, raw?.click?.left) ? raw.click.left : 'shot', right: Object.hasOwn(CLICK_EFFECTS, raw?.click?.right) ? raw.click.right : 'boom' }, dpiLight: raw?.dpiLight !== false,
+    mouse: { smart: cleanSmart(raw?.mouse?.smart), saved: cleanSmart(raw?.mouse?.saved ?? raw?.mouse?.smart), unconfirmed: Array.isArray(raw?.mouse?.unconfirmed?.profile) ? { pid: raw.mouse.unconfirmed.pid, profile: raw.mouse.unconfirmed.profile.map((v) => v & 255), saved: cleanSmart(raw.mouse.unconfirmed.saved) } : null, backup: raw?.mouse?.backup ?? {}, off: raw?.mouse?.off === true }, click: { on: raw?.click?.on !== false, left: Object.hasOwn(CLICK_EFFECTS, raw?.click?.left) ? raw.click.left : 'shot', right: Object.hasOwn(CLICK_EFFECTS, raw?.click?.right) ? raw.click.right : 'boom' }, dpiLight: raw?.dpiLight !== false, osd: { on: raw?.osd?.on !== false, place: ['top', 'top-left', 'top-right', 'bottom', 'bottom-left', 'bottom-right'].includes(raw?.osd?.place) ? raw.osd.place : 'bottom' },
     games: { cs2: raw?.games?.cs2 === true, wrc: raw?.games?.wrc === true, wot: raw?.games?.wot === true, safe: raw?.games?.safe === 'always' ? 'always' : 'auto', apps: (Array.isArray(raw?.games?.apps) ? raw.games.apps : []).filter((a) => typeof a === 'string' && /^[^\\/:*?"<>|]{1,100}\.exe$/i.test(a)).slice(0, 50) }, audioSource: str(raw?.audioSource, 'auto', 600), updates: raw?.updates !== false, hwChanged: raw?.hwChanged === true,
   };
 }

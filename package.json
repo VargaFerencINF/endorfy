@@ -1,6 +1,6 @@
 {
-  "name": "kopogo",
-  "version": "3.0.0",
+  "name": "arclight",
+  "version": "3.1.0",
   "private": true,
   "type": "module",
   "scripts": {

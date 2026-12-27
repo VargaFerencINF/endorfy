@@ -1,5 +1,10 @@
 # Változások
 
+## 3.1.0 (2026-12-27)
+
+- **Új név és jel: Arclight.** A program eddig Kopogó volt. Frissítéskor a régi helyére települ, a profiljaid és minden beállításod megmarad.
+- **Kijelzés a képernyőn**: profil-, DPI-, fényerő- és fényváltáskor egy pillanatra felirat jelenik meg a képernyő szélén, a választott helyen. Csalásvédelemmel futó játékban nem jelenik meg.
+
 ## 3.0.0 (2026-12-27)
 
 - **Teljesen új felület.** Az ablak fejléce egybeolvad a programmal: ott a profilválasztó és az eszközök állapota is. A billentyűzet fénye beleragyog a fejlécbe és a menübe, a kiemelőszín mindig az éppen látható fényhez igazodik.

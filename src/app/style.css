@@ -27,8 +27,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round
 .top { grid-column: 1 / -1; z-index: 6; display: flex; align-items: center; gap: 16px; padding-left: 18px; padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 14px); -webkit-app-region: drag; app-region: drag; user-select: none; }
 .top select, .top button { -webkit-app-region: no-drag; app-region: no-drag; }
 .brand { display: flex; align-items: center; gap: 10px; width: calc(var(--side) - 34px); flex: none; }
-.brand svg { width: 22px; height: 22px; stroke: var(--bg); stroke-width: 2.5; }
-.brand rect { fill: var(--lamp); stroke: none; }
+.brand svg { width: 23px; height: 23px; stroke: var(--lamp); stroke-width: 3.4; }
+.brand rect { fill: var(--ink); stroke: none; }
 .brand h1 { font-size: 15.5px; }
 .profiles { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .profiles label { color: var(--soft); margin-right: 8px; }

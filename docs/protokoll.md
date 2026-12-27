@@ -64,7 +64,7 @@ A memória írása előtt a program a teljes profilt kiolvassa, csak a kért bá
 
 # Játékok
 
-A Kopogó nem olvassa a játékok memóriáját, és a folyamatukat sem nyitja meg. A játékokba semmit nem tesz; a CS2 és a WRC a saját, hivatalos beállítófájlján keresztül ad adatot. A játék küldi az adatot erre a gépre.
+Az Arclight nem olvassa a játékok memóriáját, és a folyamatukat sem nyitja meg. A játékokba semmit nem tesz; a CS2 és a WRC a saját, hivatalos beállítófájlján keresztül ad adatot. A játék küldi az adatot erre a gépre.
 
 - **Counter-Strike 2**: Game State Integration. A `gamestate_integration_kopogo.cfg` a játék `cfg` mappájába kerül; a játék HTTP-n küld a `127.0.0.1:38271` címre, titkos kulccsal.
 - **EA SPORTS WRC**: a játék UDP-telemetriája. A `Dokumentumok/My Games/WRC/telemetry/config.json` egy új bejegyzést kap, a csomag leírása az `udp/kopogo.json`. 31 bájt a `127.0.0.1:38272` címre: hét 4 bájtos tört (váltásjelző, fordulat, legnagyobb fordulat, sebesség, gáz, fék, kézifék), majd három 1 bájtos szám (fokozat, üres, hátramenet). Az eredeti beállításról `config.json.kopogo-mentes` néven másolat készül.

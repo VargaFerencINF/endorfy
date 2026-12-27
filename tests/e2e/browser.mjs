@@ -1,4 +1,4 @@
-// Végigkattintja a kész kopogo.html-t szimulált billentyűzettel: node tests/e2e/browser.mjs [képek mappája]
+// Végigkattintja a kész arclight.html-t szimulált billentyűzettel: node tests/e2e/browser.mjs [képek mappája]
 import { createRequire } from 'node:module';
 import { build } from 'esbuild';
 import assert from 'node:assert/strict';
@@ -18,7 +18,7 @@ await page.addInitScript(`${fake};${fakeMouse};
   const hid = new EventTarget(); hid.requestDevice = async ({ filters }) => [filters[0].vendorId === 0x046d ? rat : dev]; hid.getDevices = async () => [];
   Object.defineProperty(navigator, 'hid', { value: hid });`);
 await page.route('https://api.github.com/**', (r) => r.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: [{ tag_name: 'v99.0.0', published_at: '2027-01-02T00:00:00Z', assets: [{ name: 'a.exe' }], body: '- **Új**: próba <img src=x>\n\n### Telepítés\n- nem ez' }, { tag_name: 'v98.0.0', draft: true }, { tag_name: 'v2.2.0', published_at: '2026-12-27T00:00:00Z', assets: [], body: '- régi' }] }));
-await page.goto(pathToFileURL('dist/kopogo.html').href);
+await page.goto(pathToFileURL('dist/arclight.html').href);
 assert.ok(await page.evaluate(() => isSecureContext));
 const shot = async (n, o) => { if (shots) await page.screenshot({ path: `${shots}/${n}.png`, ...o }); };
 const click = (name) => page.getByRole('button', { name, exact: true }).click();

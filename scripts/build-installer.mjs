@@ -27,10 +27,10 @@ for (const f of ['resources/default_app.asar', 'dxcompiler.dll', 'dxil.dll']) aw
 const appDir = path.join(out, 'resources', 'app');
 await mkdir(appDir, { recursive: true });
 run(process.execPath, [path.join(root, 'scripts/build-web.mjs')], { cwd: root });
-await cp(path.join(dist, 'kopogo.html'), path.join(appDir, 'kopogo.html'));
-for (const f of ['main.cjs', 'preload.cjs', 'win32.cjs', 'games.cjs', 'updater.cjs']) await cp(path.join(here, f), path.join(appDir, f));
+await cp(path.join(dist, 'arclight.html'), path.join(appDir, 'arclight.html'));
+for (const f of ['main.cjs', 'preload.cjs', 'win32.cjs', 'games.cjs', 'updater.cjs', 'osd.html']) await cp(path.join(here, f), path.join(appDir, f));
 await cp(path.join(assets, 'icon.png'), path.join(appDir, 'icon.png'));
-await writeFile(path.join(appDir, 'package.json'), JSON.stringify({ name: 'kopogo', productName: 'Kopogo', version, main: 'main.cjs' }));
+await writeFile(path.join(appDir, 'package.json'), JSON.stringify({ name: 'arclight', productName: 'Arclight', version, main: 'main.cjs' }));
 run('x86_64-w64-mingw32-gcc', ['-shared', '-O2', '-s', '-Wall', '-Wextra', '-o', path.join(appDir, 'win32.node'), path.join(here, 'win32.c'), '-luser32', '-lole32', '-loleaut32', '-luuid']);
 
 // Név, verzió és ikon az exébe
@@ -39,11 +39,11 @@ const icon = ResEdit.Data.IconFile.from(await readFile(path.join(assets, 'icon.i
 for (const g of ResEdit.Resource.IconGroupEntry.fromEntries(res.entries)) ResEdit.Resource.IconGroupEntry.replaceIconsForResource(res.entries, g.id, g.lang, icon.icons.map((i) => i.data));
 const info = ResEdit.Resource.VersionInfo.fromEntries(res.entries)[0];
 info.setFileVersion(`${version}.0`, 1033); info.setProductVersion(`${version}.0`, 1033);
-info.setStringValues({ lang: 1033, codepage: 1200 }, { ProductName: 'Kopogó', FileDescription: 'Kopogó', InternalName: 'Kopogo', OriginalFilename: 'Kopogo.exe', CompanyName: 'Kopogó', LegalCopyright: 'Electron: MIT' });
+info.setStringValues({ lang: 1033, codepage: 1200 }, { ProductName: 'Arclight', FileDescription: 'Arclight', InternalName: 'Arclight', OriginalFilename: 'Arclight.exe', CompanyName: 'Arclight', LegalCopyright: 'Electron: MIT' });
 info.outputToResourceEntries(res.entries);
 res.outputResource(exe);
 await writeFile(path.join(out, 'electron.exe'), Buffer.from(exe.generate()));
-await rename(path.join(out, 'electron.exe'), path.join(out, 'Kopogo.exe'));
+await rename(path.join(out, 'electron.exe'), path.join(out, 'Arclight.exe'));
 
 // Az eltávolító pontosan azt törli, amit telepítettünk
 const files = [], dirs = [];
@@ -52,6 +52,6 @@ const walk = async (dir) => { for (const e of await readdir(path.join(out, dir),
 await walk('');
 const win = (p) => `"$INSTDIR\\${p.replaceAll('/', '\\')}"`, list = path.join(dist, 'files.nsh');
 await writeFile(list, `${[...files.map((f) => `Delete ${win(f)}`), ...dirs.reverse().map((d) => `RMDir ${win(d)}`)].join('\n')}\n`);
-const target = path.join(dist, `Kopogo-telepito-${version}.exe`);
+const target = path.join(dist, `Arclight-telepito-${version}.exe`);
 run('makensis', ['-V2', ...(process.env.FAST === '1' ? ['-DFAST'] : []), `-DVERSION=${version}`, `-DSOURCE=${out}`, `-DFILELIST=${list}`, `-DOUT=${target}`, `-DSIZE=${Math.round(bytes / 1024)}`, path.join(here, 'installer.nsi')], { cwd: here });
 console.log(`${target}: ${((await stat(target)).size / 1048576).toFixed(1)} MB`);

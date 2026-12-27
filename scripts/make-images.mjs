@@ -10,14 +10,14 @@ const browser = await chromium.launch();
 const open = async (width, height, scale = 1) => {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale });
   await page.clock.install({ time: new Date('2026-06-01T10:24:00') });
-  await page.goto(pathToFileURL('dist/kopogo.html').href);
+  await page.goto(pathToFileURL('dist/arclight.html').href);
   await page.clock.pauseAt(new Date('2026-06-01T10:25:00'));
   return page;
 };
 const click = (page, name) => page.getByRole('button', { name, exact: true }).click();
 
 async function film(name, prepare, seconds) {
-  const page = await open(1100, 900), dir = await mkdtemp(path.join(tmpdir(), 'kopogo-')), step = 80;
+  const page = await open(1100, 900), dir = await mkdtemp(path.join(tmpdir(), 'arclight-')), step = 80;
   await click(page, 'Élő effekt'); await prepare(page);
   await page.evaluate(() => { document.getElementById('scroll').scrollTop = 0; });
   const box = await page.locator('#board').boundingBox(), clip = { x: box.x - 20, y: box.y - 16, width: box.width + 40, height: box.height + 32 };

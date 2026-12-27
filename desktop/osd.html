@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="hu"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Arclight kijelzés</title>
+<style>
+:root { --tone: #9fd8ff; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; user-select: none; }
+body { display: grid; font: 600 15px/1.3 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; color: #f1f2f4; }
+.osd { place-self: center; display: flex; align-items: center; gap: 13px; padding: 11px 19px 12px 14px; border-radius: 15px; background: #17181bf0; box-shadow: 0 0 0 1px #ffffff1f, 0 8px 22px #0009; opacity: 0; translate: 0 6px; transition: opacity 160ms, translate 200ms cubic-bezier(.2, .8, .2, 1); max-width: 300px; }
+.on .osd { opacity: 1; translate: 0 0; }
+svg { width: 25px; height: 25px; flex: none; fill: none; stroke: var(--tone); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+#title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#text { font-weight: 400; font-size: 12.5px; color: #a9adb6; white-space: nowrap; }
+#text:empty, #dots:empty, #bar[hidden] { display: none; }
+.body { min-width: 88px; overflow: hidden; }
+#dots { display: flex; gap: 5px; margin-top: 7px; }
+#dots i { width: 17px; height: 4px; border-radius: 2px; background: #4a4d55; }
+#dots i.on { background: var(--tone); }
+#bar { height: 4px; width: 150px; margin-top: 8px; border-radius: 2px; background: linear-gradient(90deg, var(--tone) var(--p), #4a4d55 var(--p)); }
+@media (prefers-reduced-motion: reduce) { .osd { transition: none; } }
+</style></head>
+<body><div class="osd"><svg viewBox="0 0 24 24" id="icon"></svg><div class="body"><div id="title"></div><div id="text"></div><div id="dots"></div><div id="bar" hidden></div></div></div>
+<script>
+const ICONS = {
+  profile: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20c.8-3.6 3.8-5.5 7.5-5.500s6.7 1.9 7.5 5.5', dpi: 'M12 3a5.5 5.5 0 0 0-5.5 5.500v7a5.5 5.5 0 0 0 11 0v-7A5.5 5.5 0 0 0 12 3zM12 6.500V10',
+  light: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.600L7 7M17 17l1.4 1.400M5.6 18.400L7 17M17 7l1.4-1.4', dark: 'M20 14.500A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.500z', timer: 'M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 9v4l2.5 1.500M9.5 2.500h5' };
+const $ = (id) => document.getElementById(id);
+// A szövegek csak szövegként kerülnek be
+function show(d) {
+  document.documentElement.style.setProperty('--tone', /^#[0-9a-f]{6}$/i.test(d.tone) ? d.tone : '#9fd8ff');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path'); path.setAttribute('d', ICONS[d.icon] ?? ICONS.light); $('icon').replaceChildren(path);
+  $('title').textContent = d.title; $('text').textContent = d.text ?? '';
+  $('dots').replaceChildren(...Array.from({ length: Math.min(8, d.count || 0) }, (_, i) => { const e = document.createElement('i'); if (i <= d.level) e.className = 'on'; return e; }));
+  $('bar').hidden = !(d.value >= 0); $('bar').style.setProperty('--p', `${d.value}%`);
+  requestAnimationFrame(() => document.body.classList.add('on'));
+}
+function hide() { document.body.classList.remove('on'); }
+</script></body></html>

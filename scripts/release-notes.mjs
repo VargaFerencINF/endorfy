@@ -8,7 +8,7 @@ console.log(`${part.slice(part.indexOf('\n') + 1).trim()}
 ### Telepítés
 
 1. Zárd be a gyári Endorfy programot, a tálcáról is.
-2. Töltsd le és indítsd el a \`Kopogo-telepito-${version}.exe\` fájlt. 64 bites Windows 10 vagy 11 kell hozzá.
+2. Töltsd le és indítsd el a \`Arclight-telepito-${version}.exe\` fájlt. 64 bites Windows 10 vagy 11 kell hozzá.
 3. Az exe nincs digitálisan aláírva, ezért a Windows figyelmeztethet. Ilyenkor: **További információ**, majd **Futtatás mindenképpen**.
 
-A \`kopogo.html\` a telepítés nélküli változat, Chrome-ban vagy Edge-ben nyisd meg.`);
+A \`arclight.html\` a telepítés nélküli változat, Chrome-ban vagy Edge-ben nyisd meg.`);

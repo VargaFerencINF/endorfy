@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { createHash } from 'node:crypto';
 import updater from '../../desktop/updater.cjs';
 
-const BASE = 'https://github.com/VargaFerencINF/endorfy/releases/download/v9.1.0/', exe = Buffer.alloc(300000, 7), name = 'Kopogo-telepito-9.1.0.exe', sum = createHash('sha256').update(exe).digest('hex');
+const BASE = 'https://github.com/VargaFerencINF/endorfy/releases/download/v9.1.0/', exe = Buffer.alloc(300000, 7), name = 'Arclight-telepito-9.1.0.exe', sum = createHash('sha256').update(exe).digest('hex');
 const server = ({ tag = 'v9.1.0', body = exe, sums = `${sum}  ${name}\n`, assets, status = 200 } = {}) => {
   const asked = [];
   const fetch = async (url) => {

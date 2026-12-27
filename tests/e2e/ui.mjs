@@ -15,7 +15,7 @@ async function open(width, height) {
    const n=async()=>{},on={};window.on=on;const base={prefs:async()=>({autostart:false,keepRunning:true,native:true,version:'3.0.0',panicKey:true}),displays:async()=>[{id:1,name:'1. képernyő',primary:true}],outputs:async()=>[],games:async()=>null,hotkeys:async()=>[],hubRunning:async()=>false,audio:async()=>true,watch(){},tray(){},resume(){},useDisplay(){},
     update:async()=>{window.tries=(window.tries??0)+1;for(let i=0;i<=10;i++){on.Update({done:i*1e7,total:1e8});await new Promise(r=>setTimeout(r,20));}if(tries===1)throw new Error("Error invoking remote method 'update': Error: A letöltött fájl sérült, ezért nem telepítem. Próbáld újra.");on.Update({done:1e8,total:1e8,stage:'install'});}};
    window.desktop=new Proxy(base,{get:(t,k)=>k in t?t[k]:String(k).startsWith('on')?(f)=>{on[k.slice(2)]=f;}:n});`);
-  await page.goto(pathToFileURL('dist/kopogo.html').href); await page.getByText('Thock csatlakoztatva').waitFor(); await page.getByText('G102', { exact: true }).waitFor({ timeout: 6000 }); return page;
+  await page.goto(pathToFileURL('dist/arclight.html').href); await page.getByText('Thock csatlakoztatva').waitFor(); await page.getByText('G102', { exact: true }).waitFor({ timeout: 6000 }); return page;
 }
 const click = (page, name) => page.getByRole('button', { name, exact: true }).first().click();
 const problems = [];

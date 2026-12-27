@@ -1,4 +1,4 @@
-# Kopogó
+# Arclight
 
 Saját vezérlőprogram Endorfy vezetékes billentyűzetekhez (Omnis, Thock, Thock TKL, Thock Compact, Thock 75%) és a Logitech G102 / G203 LIGHTSYNC egérhez. A kettő együtt és külön is fényezhető.
 
@@ -13,14 +13,14 @@ Saját vezérlőprogram Endorfy vezetékes billentyűzetekhez (Omnis, Thock, Tho
 ## Telepítés
 
 1. Zárd be a gyári Endorfy programot és a Logitech G HUB-ot, a tálcáról is.
-2. Töltsd le és indítsd el a `Kopogo-telepito-….exe` fájlt. 64 bites Windows 10 vagy 11 kell hozzá, rendszergazdai jog nem.
+2. Töltsd le és indítsd el a `Arclight-telepito-….exe` fájlt. 64 bites Windows 10 vagy 11 kell hozzá, rendszergazdai jog nem.
 3. Az exe nincs digitálisan aláírva, ezért a Windows figyelmeztethet. Ilyenkor: **További információ**, majd **Futtatás mindenképpen**.
 
-Telepítés nélkül is kipróbálhatod: töltsd le a `kopogo.html` fájlt, és nyisd meg Chrome-ban vagy Edge-ben.
+Telepítés nélkül is kipróbálhatod: töltsd le a `arclight.html` fájlt, és nyisd meg Chrome-ban vagy Edge-ben.
 
 ## Mit tud?
 
-| Funkció | Windows-program | `kopogo.html` |
+| Funkció | Windows-program | `arclight.html` |
 | --- | --- | --- |
 | Beépített effektek, festés, kiosztás, makrók | igen | igen |
 | Zenevillogás, választható hangforrással | igen, bármelyik kimenetről | megosztás után vagy mikrofonról |

@@ -10,7 +10,7 @@ npm run build
 npm test
 ```
 
-A `npm run build` a `dist/kopogo.html` fájlt készíti el. A telepítőhöz Linuxon még ez kell:
+A `npm run build` a `dist/arclight.html` fájlt készíti el. A telepítőhöz Linuxon még ez kell:
 
 ```bash
 sudo apt install nsis gcc-mingw-w64-x86-64 unzip

@@ -54,11 +54,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: kopogo, path: dist }
+        with: { name: arclight, path: dist }
       - run: node scripts/release-notes.mjs "$TAG" > notes.md
-      - run: cd dist && sha256sum *.exe kopogo.html > SHA256SUMS.txt
+      # A 3.0.0-s program frissítője még a régi fájlnevet keresi, ezért az is felkerül
+      - run: cd dist && for f in Arclight-telepito-*.exe; do cp "$f" "Kopogo-telepito-${f#Arclight-telepito-}"; done
+      - run: cd dist && sha256sum *.exe arclight.html > SHA256SUMS.txt
       # Vázlatként tölti fel, így exe nélküli kiadás sosem látszik. A kézzel létrehozottat kiegészíti.
       - run: |
-          gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Kopogó ${TAG#v}" --notes-file notes.md
-          gh release upload "$TAG" dist/*.exe dist/kopogo.html dist/SHA256SUMS.txt --clobber
-          gh release edit "$TAG" --title "Kopogó ${TAG#v}" --notes-file notes.md --draft=false --prerelease=false --latest
+          gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Arclight ${TAG#v}" --notes-file notes.md
+          gh release upload "$TAG" dist/*.exe dist/arclight.html dist/SHA256SUMS.txt --clobber
+          gh release edit "$TAG" --title "Arclight ${TAG#v}" --notes-file notes.md --draft=false --prerelease=false --latest
