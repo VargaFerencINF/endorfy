@@ -1,5 +1,12 @@
 # Változások
 
+## 2.8.0 (2026-12-27)
+
+- **Tanklövés 2**: 14 másodperces éjszakai ütközet két tankkal. Célzás célkereszttel, emelkedő cső, lepattanó lövés, válaszcsapás, átütés, kiégés, majd a robbanás, amely elrepíti az ellenfél tornyát. A torkolattűz megvilágítja a tájat, a mozgás folyamatos, és saját hangjai vannak. A régi Tanklövés is megmaradt.
+- **Javítva: az egér kiesett a szinkronból**, és egy színnel világított. A program most másodpercenként ellenőrzi, hogy nála van-e az egér fénye, és témaváltáskor is újra átveszi.
+- Effektváltáskor az éppen futó jelenet azonnal leáll.
+- **Minden effekt a saját színvilágával indul**, akármilyen színt választottál az előzőhöz. Utána szabadon átszínezhető, az „Eredeti színek” gomb visszaállítja.
+
 ## 2.7.0 (2026-12-27)
 
 - **Az egér G HUB nélkül is működik.** A G HUB a gombokat magán az egéren némítja el, és leálláskor úgy hagyja. A Kopogó ezt észreveszi, visszakapcsolja a gombokat, és az egeret a saját memóriájára állítja.

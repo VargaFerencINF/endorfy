@@ -1,6 +1,6 @@
 // Az Automatika és az Extrák fül, az okos billentyűk és az időzítő.
 import { h, select, slider, toast } from '../app/ui.js';
-import { SOUND_STYLES, playChime, playCues, playKey } from './sounds.js';
+import { SOUND_STYLES, playChime, playCues, playKey, stopCues } from './sounds.js';
 import { NUKE_HIT } from '../lights/battle.js';
 import { GAMES, startGame } from './games.js';
 import { MOODS, LIVE_EFFECTS } from '../lights/effects.js';
@@ -9,7 +9,7 @@ export const SMART = {
   open: ['Program, fájl vagy mappa megnyitása', 'Indít'], url: ['Weboldal megnyitása', 'Web'], text: ['Szöveg beírása', 'Szöveg'],
   profile: ['Váltás egy profilra', 'Profil'], next: ['Következő profil', 'Prof+'], dark: ['Fények le- és felkapcsolása', 'Fény'],
   brighter: ['Élő fény világosabb', 'Fény+'], dimmer: ['Élő fény sötétebb', 'Fény-'], surprise: ['Meglepetés hangulat', 'Lepj meg'],
-  tank: ['Tanklövés lejátszása', 'Tank'], boom: ['Robbanás lejátszása', 'Bumm'], duel: ['Tankpárbaj lejátszása', 'Párbaj'], air: ['Légicsapás lejátszása', 'Légi'],
+  tank: ['Tanklövés lejátszása', 'Tank'], tank2: ['Tanklövés 2 lejátszása', 'Tank2'], boom: ['Robbanás lejátszása', 'Bumm'], duel: ['Tankpárbaj lejátszása', 'Párbaj'], air: ['Légicsapás lejátszása', 'Légi'],
   mines: ['Aknamező lejátszása', 'Akna'], nuke: ['Atombomba lejátszása', 'Atom'], timer: ['Időzítő indítása vagy leállítása', 'Időzítő'],
 };
 export const RISKY = ['open', 'url', 'text'];
@@ -91,6 +91,7 @@ export function createExtras(app) {
     scene = { id, at: performance.now(), length: LIVE_EFFECTS[id].length * 1000 };
     playCues(LIVE_EFFECTS[id].cues);
   }
+  function stopScene() { if (scene) { scene = null; stopCues(); } }
   // Az éppen futó jelenet, vagy null
   function currentScene(now) {
     if (scene && now - scene.at > scene.length) scene = null;
@@ -109,13 +110,13 @@ export function createExtras(app) {
       case 'next': { const i = state.profiles.findIndex((p) => p.id === state.current); app.switchProfile(state.profiles[(i + 1) % state.profiles.length].id); break; }
       case 'dark': app.setDark(!app.isDark()); break;
       case 'brighter': case 'dimmer': l.bright = Math.max(10, Math.min(100, l.bright + (a.do === 'brighter' ? 15 : -15))); persist(); render(); break;
-      case 'tank': case 'boom': case 'duel': case 'air': case 'mines': case 'nuke': playScene(a.do); break;
+      case 'tank': case 'tank2': case 'boom': case 'duel': case 'air': case 'mines': case 'nuke': playScene(a.do); break;
       case 'surprise': surprise(); break;
       case 'timer': if (timer) stopTimer(); else startTimer(Number(a.value) || 25); break;
       default:
     }
   }
-  function applyMood(mood) { const p = app.profile(); Object.assign(p.live, structuredClone(mood)); p.light = 'live'; app.stopSource(); persist(); render(); }
+  function applyMood(mood) { stopScene(); const p = app.profile(); Object.assign(p.live, structuredClone(mood)); p.light = 'live'; app.stopSource(); persist(); render(); }
   function surprise() {
     const ids = Object.keys(LIVE_EFFECTS).filter((id) => !LIVE_EFFECTS[id].needs && !LIVE_EFFECTS[id].scene && !['code', 'text'].includes(id));
     const hue = Math.random(), pal = Array.from({ length: 2 + Math.floor(Math.random() * 3) }, (_, i) => app.hslHex(hue + i * (0.09 + Math.random() * 0.25), 1, 0.45 + Math.random() * 0.2));
@@ -226,6 +227,6 @@ export function createExtras(app) {
   return {
     autoPanel, extrasPanel, smartEditor, runSmart, applyMood, surprise, keySound, countKey, timerLeft, gameTick, endGame,
     moods: MOODS, get game() { return game; }, get showStats() { return tab === 'stats' && state.stats.total > 0; },
-    alarm: (now) => now < alarmUntil, currentScene, playScene, sawApp: (name) => { seenApps = [name, ...seenApps.filter((x) => x !== name)].slice(0, 6); },
+    alarm: (now) => now < alarmUntil, currentScene, playScene, stopScene, sawApp: (name) => { seenApps = [name, ...seenApps.filter((x) => x !== name)].slice(0, 6); },
   };
 }

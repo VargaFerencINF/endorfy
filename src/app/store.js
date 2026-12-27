@@ -12,7 +12,7 @@ export const newProfile = (name) => ({
   id: uid(), name, light: 'hw',
   hw: { mode: 1, brightness: 4, speed: 2, direction: 0, random: true, color: '#2bb3ff' },
   paint: {}, paintBase: '#1b1430', paintBright: 100,
-  live: { effect: 'aurora', stops: ['#00e5a0', '#1677ff', '#b04dff'], speed: 1, scale: 1, angle: 20, bright: 100, code: 'szin(tavolsag(0.5, 0.5) * 2 - t * 0.3)', trusted: true,
+  live: { effect: 'aurora', stops: [...LIVE_EFFECTS.aurora.stops], speed: 1, scale: 1, angle: 20, bright: 100, code: 'szin(tavolsag(0.5, 0.5) * 2 - t * 0.3)', trusted: true,
     text: 'Szia!', second: 'none', topColor: '#ffffff', rowF: 'none', rowN: 'none', rowColor: '#ffffff', caps: false, paintOver: false },
   keymap: {}, macros: [],
   mouse: { light: 'sync', effect: 'spectrum', stops: ['#00e5a0', '#1677ff', '#b04dff'], zones: ['#ff2d55', '#7a4dff', '#00c8ff'], speed: 1, bright: 100, hw: { mode: 'cycle', color: '#2bb3ff', period: 5000, brightness: 100, right: true } },

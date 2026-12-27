@@ -109,3 +109,9 @@ test('elakadó USB-küldés: az egér fénye és mentése is végigmegy', async 
   for (let i = 0; i < 30; i++) await m.setZones([[i, 1, 1], [1, 1, 1], [1, 1, 1]]);
   const p = m.profile.slice(); memory.setLevels(p, [900], 0, 0); await m.saveProfile(p); assert.ok(d.clicks); assert.deepEqual(memory.levels(m.profile), [900]);
 });
+
+test('ha az egér visszaveszi a fényét, a program észreveszi, és újra átveszi', async () => {
+  const [m, d] = await open(), z = (v) => m.setZones([[v, v, v], [v, v, v], [v, v, v]]); await z(5); assert.equal(await m.checkLights(), false); assert.equal(d.shown[1][0], 5);
+  d.control = 0; await z(9); assert.equal(d.shown[1][0], 5, 'elfogadja, de nem mutatja'); assert.equal(await m.checkLights(), true); await z(9); assert.equal(d.shown[1][0], 9); assert.equal(d.control, 3);
+  d.control = 0; d.pressDpi(2); await new Promise((r) => setTimeout(r, 5)); await z(7); assert.equal(d.shown[1][0], 7);
+});

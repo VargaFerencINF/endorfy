@@ -36,7 +36,7 @@ export class FakeMouse extends EventTarget {
     else if (feature === f[0x8110]) { if (fn === 0) reply([6]); else if (fn === 1) this.spying = true; else if (fn === 2) this.spying = false; else if (fn === 3) reply(this.mapping); else if (fn === 4) this.mapping = p.slice(0, 6); else error = 7; }
     else if (feature === f[0x2201]) { if (fn === 1) reply([0, 0, 200, 0xe0, 50, 0x1f, 0x40]); else if (fn === 2) { const b = this.sectors.get(this.active), at = 3 + this.level * 2; reply([0, b[at + 1], b[at]]); } else error = 7; }
     else if (feature === f[0x8060] && fn === 0) reply([0x8b]);
-    else if (feature === f[0x8071] && fn === 5) { this.control = p[1]; } else if (feature === f[0x8071] && fn === 1) { if (this.control !== 3) error = 5; else this.effect = p; }
+    else if (feature === f[0x8071] && fn === 5) { if (p[0] === 1) this.control = p[1]; else reply([0, this.control, 7]); } else if (feature === f[0x8071] && fn === 1) { if (this.control !== 3) error = 5; else this.effect = p; }
     else if (feature === f[0x8081] && fn === 1) { for (let i = 0; i < 16 && p[i] !== 0xff; i += 4) this.zones[p[i]] = p.slice(i + 1, i + 4); } else if (feature === f[0x8081] && fn === 7) { if (this.control === 3) this.shown = structuredClone(this.zones); }
     else if (feature === f[0x8100]) {
       const sector = (p[0] << 8) | p[1];

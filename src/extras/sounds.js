@@ -65,6 +65,15 @@ export function playBoom(delay = 0) {
 const CUES = {
   shot: playShot, boom: playBoom,
   hit: (d) => { tone(out, { from: 120, to: 36, length: 0.4, gain: 0.6, delay: d }); hiss(out, { filter: 'lowpass', freq: 700, length: 0.25, gain: 0.7, delay: d }); },
+  // A Tanklövés 2 hangjai
+  engine: (d) => { for (const [f, g] of [[41, 0.2], [55, 0.13], [83, 0.07]]) tone(out, { type: 'sawtooth', from: f * 0.75, to: f * 1.25, length: 2.7, gain: g, delay: d }); hiss(out, { filter: 'lowpass', freq: 260, length: 2.6, gain: 0.35, delay: d }); for (let i = 0; i < 14; i++) hiss(out, { freq: 2100 + (i % 3) * 350, q: 6, length: 0.035, gain: 0.12, delay: d + 0.15 + i * 0.165 }); },
+  brake: (d) => { tone(out, { type: 'triangle', from: 1250, to: 880, length: 0.24, gain: 0.05, delay: d }); hiss(out, { freq: 900, q: 2, length: 0.2, gain: 0.2, delay: d + 0.12 }); },
+  turret: (d) => { tone(out, { type: 'sawtooth', from: 210, to: 285, length: 0.75, gain: 0.05, delay: d }); tone(out, { type: 'triangle', from: 630, to: 840, length: 0.75, gain: 0.04, delay: d }); hiss(out, { freq: 2600, q: 5, length: 0.05, gain: 0.3, delay: d + 0.74 }); },
+  cannon: (d) => { hiss(out, { filter: 'highpass', freq: 1500, length: 0.05, gain: 1, delay: d }); tone(out, { from: 210, to: 27, length: 0.75, gain: 1, delay: d }); hiss(out, { filter: 'lowpass', freq: 1500, length: 0.28, gain: 1.4, delay: d }); hiss(out, { filter: 'lowpass', freq: 330, length: 1.5, gain: 0.7, delay: d + 0.08 }); hiss(out, { freq: 1900, q: 5, length: 0.05, gain: 0.35, delay: d + 0.62 }); },
+  ricochet: (d) => { tone(out, { type: 'triangle', from: 3100, to: 2300, length: 0.12, gain: 0.3, delay: d }); tone(out, { from: 2700, to: 620, length: 0.75, gain: 0.17, delay: d + 0.03 }); hiss(out, { freq: 4200, q: 3, length: 0.12, gain: 0.5, delay: d }); },
+  pierce: (d) => { tone(out, { type: 'square', from: 520, to: 140, length: 0.14, gain: 0.22, delay: d }); hiss(out, { freq: 3300, q: 2, length: 0.14, gain: 0.7, delay: d }); hiss(out, { filter: 'highpass', freq: 2200, length: 0.95, gain: 0.16, delay: d + 0.1 }); tone(out, { from: 160, to: 520, length: 0.85, gain: 0.07, delay: d + 0.1 }); },
+  blast: (d) => { playBoom(d); tone(out, { from: 62, to: 20, length: 2.4, gain: 1, delay: d }); hiss(out, { filter: 'lowpass', freq: 900, length: 0.5, gain: 1.3, delay: d }); hiss(out, { filter: 'lowpass', freq: 210, length: 3, gain: 0.9, delay: d + 0.25 }); },
+  clank: (d) => { [417, 683, 1129, 1810].forEach((f, i) => tone(out, { type: 'triangle', from: f, to: f * 0.97, length: 0.5 - i * 0.08, gain: 0.14, delay: d })); tone(out, { from: 105, to: 40, length: 0.3, gain: 0.7, delay: d }); [0.22, 0.36].forEach((x, i) => tone(out, { type: 'triangle', from: 560 + i * 90, length: 0.16, gain: 0.08, delay: d + x })); },
   beep: (d) => tone(out, { from: 1250, length: 0.09, gain: 0.2, delay: d }),
   siren: (d) => { tone(out, { type: 'sawtooth', from: 330, to: 620, length: 0.5, gain: 0.13, delay: d }); tone(out, { type: 'sawtooth', from: 620, to: 330, length: 0.45, gain: 0.13, delay: d + 0.45 }); },
   whistle: (d) => tone(out, { from: 1900, to: 420, length: 0.45, gain: 0.16, delay: d }),

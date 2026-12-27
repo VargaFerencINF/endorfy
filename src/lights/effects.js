@@ -5,6 +5,7 @@ import { add, clamp, fract, hash, hexToRgb, mix, mul, rgbToHex } from './color.j
 import { BOOM_LENGTH, FIRE_AT, HIT_AT, TANK_LENGTH, boomScene, tankScene } from './animations.js';
 
 import { AIR_CUES, AIR_LENGTH, DUEL_CUES, DUEL_LENGTH, MINES_CUES, MINES_LENGTH, NUKE_CUES, NUKE_LENGTH, airScene, duelScene, minesScene, nukeScene } from './battle.js';
+import { TANK2_CUES, TANK2_LENGTH, tank2Scene } from './tank2.js';
 
 export { hexToRgb, rgbToHex };
 
@@ -94,37 +95,45 @@ function sceneColors(p, withBody) {
 
 export const LIVE_EFFECTS = {
   aurora: { name: 'Sarki fény', hint: 'Lassan áramló színfoltok.', uses: ['speed', 'scale'],
+    stops: ['#00ff9d', '#00b3ff', '#7a2bff'],
     fn: (k, t, p) => {
       const n = noise(k.x * 3 * p.scale + t * 0.12, k.v * 4 * p.scale, t * 0.25);
       return mul(p.pal(n * 1.2 + k.x * 0.25 + t * 0.03), 0.25 + 0.75 * clamp(noise(k.x * 4 * p.scale - t * 0.2, k.v * 3, t * 0.4 + 9) * 1.5 - 0.2));
     } },
   wave: { name: 'Hullám', hint: 'Az átmenet a megadott irányba vonul.', uses: ['speed', 'scale', 'angle'],
+    stops: ['#ff2d55', '#ffb000', '#00e59b', '#1677ff', '#b04dff'],
     fn: (k, t, p) => p.pal(along(k, p.angle) * p.scale - t * 0.2) },
   plasma: { name: 'Plazma', hint: 'Egymásba folyó hullámok.', uses: ['speed', 'scale'],
+    stops: ['#3b00ff', '#ff00a8', '#ff8a00', '#00d5ff'],
     fn: (k, t, p) => {
       const s = 7 * p.scale;
       return p.pal((Math.sin(k.x * s + t) + Math.sin(k.v * s * 1.6 - t * 0.7) + Math.sin(Math.hypot(k.x - 0.5, k.v - 0.15) * s * 1.8 - t * 1.3)) / 6 + 0.5);
     } },
   breathe: { name: 'Lélegzés', hint: 'Az egész billentyűzet együtt lüktet, minden lélegzet új színnel.', uses: ['speed'],
+    stops: ['#00c8ff', '#7a4dff', '#ff3d9a', '#00e5a0'],
     fn: (k, t, p) => mul(p.pal(Math.floor(t * 0.3) / p.count), 0.04 + 0.96 * Math.sin(Math.PI * fract(t * 0.3)) ** 2) },
   ember: { name: 'Parázs', hint: 'Alul izzik, felfelé elhal. Meleg palettával tűz, hideggel jég.', uses: ['speed', 'scale'],
+    stops: ['#3a0000', '#ff3d00', '#ffb300', '#fff0b0'],
     fn: (k, t, p) => {
       const n = noise(k.x * 8 * p.scale, k.y * 2.5 + t * 1.4, t * 0.6);
       const heat = clamp(n * 1.3 - (1 - k.y) * 0.75 + 0.25);
       return mul(p.ramp(heat), 0.08 + 0.92 * heat);
     } },
   rain: { name: 'Eső', hint: 'Cseppek hullanak oszloponként.', uses: ['speed', 'scale'],
+    stops: ['#0066ff', '#00c8ff', '#8fe3ff'],
     fn: (k, t, p) => {
       const cols = Math.round(20 * p.scale), c = Math.floor(k.x * cols), sp = 0.35 + hash(c) * 0.5;
       const run = t * sp + hash(c, 3), head = fract(run) * 1.7 - 0.2, d = head - k.y;
       return mul(p.pal(hash(c, Math.floor(run))), d >= -0.08 && d < 0.6 ? (1 - Math.max(0, d) / 0.6) ** 1.6 : 0.02);
     } },
   stars: { name: 'Csillagok', hint: 'Véletlenszerűen felizzó billentyűk.', uses: ['speed', 'scale'],
+    stops: ['#3a5cff', '#a9c8ff', '#ffffff', '#ffd48a'],
     fn: (k, t, p) => {
       const run = t * 0.45 + hash(k.id) * 7, cycle = Math.floor(run);
       return hash(k.id, cycle) < 0.3 * p.scale ? mul(p.pal(hash(k.id, cycle + 5)), Math.sin(Math.PI * fract(run)) ** 2) : mul(p.pal(0), 0.03);
     } },
   rings: { name: 'Gyűrűk', hint: 'Gyűrűk futnak szét. Minden leütés is indít egyet.', uses: ['speed', 'scale'], reactive: true,
+    stops: ['#00c8ff', '#b04dff', '#ff3d9a'],
     fn: (k, t, p, input) => {
       let c = mul(p.pal(0), 0.05);
       const hit = (x, v, age, tone) => {
@@ -140,11 +149,13 @@ export const LIVE_EFFECTS = {
       return c;
     } },
   ocean: { name: 'Óceán', hint: 'Hullámzó víztükör, a felszín fölött sötét.', uses: ['speed', 'scale'],
+    stops: ['#020a3a', '#0061ff', '#3af0ff'],
     fn: (k, t, p) => {
       const top = 0.35 + 0.22 * Math.sin(k.x * 5 * p.scale + t * 1.1) + 0.12 * Math.sin(k.x * 11 * p.scale - t * 0.8), d = k.y - top;
       return d < -0.12 ? mul(p.ramp(0), 0.06) : mul(p.ramp(clamp(1 - d * 1.4)), 0.35 + 0.65 * clamp(1 - Math.abs(d) * 1.6));
     } },
   lava: { name: 'Lávalámpa', hint: 'Lassan úszó, összeolvadó buborékok.', uses: ['speed', 'scale'],
+    stops: ['#5a0080', '#ff1e56', '#ff8a00', '#ffe070'],
     fn: (k, t, p) => {
       let f = 0;
       for (let i = 0; i < 6; i++) {
@@ -154,12 +165,14 @@ export const LIVE_EFFECTS = {
       return mul(p.ramp(clamp(f * 0.45 - 0.2)), 0.1 + 0.9 * clamp(f * 0.8 - 0.3));
     } },
   matrix: { name: 'Mátrix', hint: 'Lefelé futó kódsorok, világos fejjel.', uses: ['speed', 'scale'],
+    stops: ['#00ff41'],
     fn: (k, t, p) => {
       const c = Math.floor(k.x * 22 * p.scale), run = t * (0.3 + hash(c, 2) * 0.6) + hash(c) * 9, d = fract(run) * 1.9 - k.y;
       if (d < 0 || d > 0.9) return mul(p.pal(0), 0.03);
       return d < 0.17 ? mix(p.pal(0), [255, 255, 255], 0.7) : mul(p.pal(0), (1 - d / 0.9) * (0.55 + 0.45 * hash(k.id, Math.floor(t * 8))));
     } },
   fireworks: { name: 'Tűzijáték', hint: 'Rakéták szállnak fel, és szétrobbannak.', uses: ['speed', 'scale'],
+    stops: ['#ff2d55', '#ffd000', '#00e5ff', '#b04dff', '#35e06b'],
     fn: (k, t, p) => {
       let c = [0, 0, 0];
       for (let i = 0; i < 4; i++) {
@@ -175,25 +188,31 @@ export const LIVE_EFFECTS = {
       return c;
     } },
   scanner: { name: 'Pásztázó', hint: 'Ide-oda futó fénysáv, hosszú csóvával.', uses: ['speed', 'scale'],
+    stops: ['#ff1010'],
     fn: (k, t, p) => {
       const phase = fract(t * 0.35), forth = phase < 0.5, x = forth ? phase * 2 : 2 - phase * 2, d = forth ? x - k.x : k.x - x;
       return mul(p.pal(k.x), d < -0.03 ? 0.02 : clamp(1 - Math.max(0, d) / (0.35 * p.scale)) ** 2);
     } },
   heart: { name: 'Szívverés', hint: 'Dupla dobbanás a billentyűzet közepéből.', uses: ['speed'],
+    stops: ['#ff0f3c', '#ff4f86'],
     fn: (k, t, p) => {
       const q = fract(t * 0.9), beat = Math.exp(-((q - 0.12) ** 2) / 0.003) + 0.7 * Math.exp(-((q - 0.36) ** 2) / 0.005);
       const d = Math.hypot((k.x - 0.5) * 0.7, k.v - k.aspect / 2);
       return mul(p.ramp(clamp(d * 2.4)), 0.05 + 0.95 * clamp(beat * (1.25 - d * 2.2)));
     } },
   disco: { name: 'Diszkó', hint: 'Ütemre váltakozó színes kockák.', uses: ['speed', 'scale'],
+    stops: ['#ff00c8', '#00e5ff', '#ffe600', '#35ff5a', '#7a2bff'],
     fn: (k, t, p) => {
       const n = Math.floor(t * 2), a = fract(t * 2), cell = (m) => hash(Math.floor(k.x * 9 / p.scale) + m * 3, Math.floor(k.y * 3) + m * 7);
       return mul(p.pal(cell(n)), 0.25 + 0.75 * (1 - a * 0.6) * (cell(n + 40) > 0.35 ? 1 : 0.15));
     } },
   text: { name: 'Futó felirat', hint: 'A szöveged végigfut a billentyűzeten.', uses: ['speed'],
+    stops: ['#ff3d9a', '#ffd000', '#00e5ff'],
     fn: (k, t, p) => (textPixel(p.text, k, t) ? p.ramp(k.x) : mul(p.ramp(1 - k.x), 0.03)) },
   tank: { name: 'Tanklövés', hint: 'Egy tank előregördül és tüzel. Ha gépelsz, a leütött billentyűt veszi célba.', uses: ['speed', 'scale'], reactive: true, scene: true, layer: true, length: TANK_LENGTH, cues: [[FIRE_AT, 'shot'], [HIT_AT, 'boom']],
     stops: ['#2fbf1f', '#a01000', '#ff4a00', '#ffb000', '#fff6d0'], fn: (k, t, p, input) => tankScene(k, t, sceneColors(p, true), input) },
+  tank2: { name: 'Tanklövés 2', hint: 'Éjszakai ütközet: célzás, lepattanó lövés, válaszcsapás, átütés, és az ellenfél tornya elrepül. Ha gépelsz, a leütött billentyűt is lövi.', uses: ['speed', 'scale'], reactive: true, scene: true, length: TANK2_LENGTH, cues: TANK2_CUES,
+    stops: ['#58b832', '#8a1000', '#ff4a00', '#ffb000', '#fff6d0'], fn: (k, t, p, input) => tank2Scene(k, t, sceneColors(p, true), input) },
   boom: { name: 'Robbanás', hint: 'Lökéshullám, tűzgömb és szétrepülő szilánkok. Minden leütés robban.', uses: ['speed', 'scale'], reactive: true, scene: true, layer: true, length: BOOM_LENGTH, cues: [[0, 'boom']],
     stops: ['#a01000', '#ff4a00', '#ffb000', '#fff6d0'], fn: (k, t, p, input) => boomScene(k, t, sceneColors(p, false), input) },
   duel: { name: 'Tankpárbaj', hint: 'Két tank lő egymásra a két szélről, a vesztes felrobban. Hogy melyik, az minden körben más.', uses: ['speed', 'scale'], reactive: true, scene: true, length: DUEL_LENGTH, cues: DUEL_CUES,
@@ -205,13 +224,16 @@ export const LIVE_EFFECTS = {
   nuke: { name: 'Atombomba', hint: 'Sziréna, visszaszámlálás, vakító villanás, aztán a gombafelhő.', uses: ['speed', 'scale'], reactive: true, scene: true, length: NUKE_LENGTH, cues: NUKE_CUES,
     stops: ['#8a0c00', '#ff3c00', '#ffa200', '#fff3c4'], fn: (k, t, p, input) => nukeScene(k, t, sceneColors(p, false), input) },
   trail: { name: 'Utánfény', hint: 'A leütött billentyű felizzik, majd lassan elhalványul.', uses: ['speed'], reactive: true,
+    stops: ['#ffffff', '#00e5ff', '#7a4dff'],
     fn: (k, t, p, input) => {
       const at = input.last.get(k.id), age = at === undefined ? 9 : (input.now - at) * p.speed;
       return age < 1.6 ? mul(p.ramp(age / 1.6), (1 - age / 1.6) ** 1.3) : mul(p.pal(0.5), 0.03);
     } },
   heat: { name: 'Felhevülés', hint: 'Minél többet gépelsz egy környéken, annál forróbb lesz.', uses: ['scale'], reactive: true,
+    stops: ['#0a1a7a', '#b0008a', '#ff3c00', '#ffd000', '#ffffff'],
     fn: (k, t, p, input) => { const h = clamp((input.heat.get(k.id) ?? 0) * p.scale); return mul(p.ramp(h), 0.05 + 0.95 * h); } },
   cross: { name: 'Kereszt', hint: 'A leütés sorában és oszlopában fut szét a fény.', uses: ['speed', 'scale'], reactive: true,
+    stops: ['#00ffc8', '#1677ff', '#b04dff'],
     fn: (k, t, p, input) => {
       let c = mul(p.pal(0), 0.03);
       for (const h of input.hits) {
@@ -223,6 +245,7 @@ export const LIVE_EFFECTS = {
       return c;
     } },
   sparks: { name: 'Szikrák', hint: 'Minden leütésből szikrák pattannak a szomszédos billentyűkre.', uses: ['speed', 'scale'], reactive: true,
+    stops: ['#ffb300', '#ff5a00', '#fff0b0'],
     fn: (k, t, p, input) => {
       let c = mul(p.pal(0), 0.03);
       for (const h of input.hits) {
@@ -232,6 +255,7 @@ export const LIVE_EFFECTS = {
       return c;
     } },
   flash: { name: 'Zenevillogás', hint: 'A gépen éppen szóló zenére villog: ütemre az egész billentyűzet új színre vált, közben minden billentyű a saját hangmagasságára pislákol.', uses: ['scale'], needs: 'audio',
+    stops: ['#ff2d55', '#ffd000', '#35e06b', '#00b3ff', '#b04dff'],
     fn: (k, t, p, input) => {
       const m = input.music, own = hash(k.id, 3), band = input.bands[Math.floor(own * 16)] * p.scale;
       const base = p.pal(m.count * 0.381 + own * 0.12), spark = clamp(band * 1.15 - 0.2) ** 1.4;
@@ -239,6 +263,7 @@ export const LIVE_EFFECTS = {
       return mix(mul(base, clamp(0.02 + 0.6 * spark + hit)), [255, 255, 255], clamp(hit - 0.72) * 1.6);
     } },
   audio: { name: 'Hangsáv', hint: 'A hang mélyebb részei balra, a magasak jobbra ugranak.', uses: ['scale'], needs: 'audio',
+    stops: ['#00e5a0', '#ffe600', '#ff2d2d'],
     fn: (k, t, p, input) => {
       const level = clamp(input.bands[Math.min(15, Math.floor(k.x * 16))] * p.scale);
       const top = 1 - k.y;
@@ -252,11 +277,13 @@ export const LIVE_EFFECTS = {
       return [s.data[i], s.data[i + 1], s.data[i + 2]];
     } },
   beat: { name: 'Hanglüktetés', hint: 'A basszus a középről indulva az egész billentyűzetet megmozgatja.', uses: ['scale'], needs: 'audio',
+    stops: ['#b04dff', '#ff3d9a', '#00e5ff'],
     fn: (k, t, p, input) => {
       const b = input.bands, bass = clamp((b[0] + b[1] + b[2]) / 3 * p.scale), high = clamp((b[9] + b[10] + b[11]) / 3 * p.scale), d = Math.abs(k.x - 0.5) * 2;
       return add(mul(p.ramp(d), clamp((bass * 1.5 - d) * 2.5)), mul([255, 255, 255], hash(k.id, Math.floor(input.now * 12)) < high * 0.35 ? high : 0));
     } },
   code: { name: 'Saját képlet', hint: 'Írd meg a saját effektedet egyetlen kifejezéssel.', uses: ['speed'],
+    stops: ['#00e5a0', '#1677ff', '#b04dff'],
     fn: (k, t, p) => p.code?.(k, t) ?? [0, 0, 0] },
 };
 

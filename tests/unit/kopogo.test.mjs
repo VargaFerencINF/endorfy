@@ -198,7 +198,7 @@ test('jelenetek: végig érvényes színek, a végére elsötétülnek, és elé
   }
 });
 test('jelenetek: háromnál többször egy másodpercben nem villan fehérre az egész billentyűzet', () => {
-  for (const id of ['tank', 'boom', 'duel', 'air', 'mines', 'nuke']) {
+  for (const id of ['tank', 'tank2', 'boom', 'duel', 'air', 'mines', 'nuke']) {
     const times = []; let was = false;
     for (let t = 0; t < 14; t += 0.033) { const on = frame(id, t, { once: false }).filter((c) => Math.min(...c) > 150).length > boardKeys.length * 0.5; if (on && !was) times.push(t); was = on; }
     for (const t of times) assert.ok(times.filter((x) => x >= t && x < t + 1).length <= 3, `${id} ${times}`);
@@ -227,4 +227,14 @@ test('elakadó USB-küldés: a billentyűzet minden ötödik hibánál is végig
   d.sendReport = function (...a) { if (++n % 5 === 0) throw new Error('Failed to write the report.'); return send.apply(d, a); };
   await k.writeKeymap(new Map([[63, [0x20, 0, 0x29]]])); assert.equal(d.keymap[63 * 3 + 2], 0x29); assert.equal(d.writable, false);
   await k.sendFrame(new Uint8Array(378).fill(9)); assert.ok(d.live.every((v) => v === 9));
+});
+
+test('minden effektnek saját színvilága van', () => {
+  for (const [id, fx] of Object.entries(LIVE_EFFECTS)) if (id !== 'screen') assert.ok(fx.stops?.length && fx.stops.every((c) => /^#[0-9a-f]{6}$/.test(c)), id);
+});
+test('Tanklövés 2: a történet pontos, a mozgás folyamatos', () => {
+  const part = (t, from, to) => { const f = frame('tank2', t); return boardKeys.map((k, i) => [k, f[i]]).filter(([k]) => k.x > from && k.x < to).map(([, c]) => c); };
+  assert.ok(bright(frame('tank2', 9.17)) > 190, 'robbanás'); assert.ok(bright(frame('tank2', 9)) < 90); assert.ok(bright(part(9.5, 0.8, 1)) > 1.8 * bright(part(9.5, 0.45, 0.55)), 'jobb oldalt robban');
+  const blue = (t) => part(t, 0.8, 1).filter(([r, , b]) => b > 110 && b > r * 1.4).length; assert.ok(blue(3) >= 4, 'az ellenfél látszik'); assert.equal(blue(11), 0, 'kiégett');
+  let jump = 0; for (let t = 0.6; t < 2.4; t += 0.033) { const a = frame('tank2', t), b = frame('tank2', t + 0.033); jump = Math.max(jump, ...a.map((c, i) => Math.abs(Math.max(...c) - Math.max(...b[i])))); } assert.ok(jump < 215, `ugrás: ${jump}`);
 });

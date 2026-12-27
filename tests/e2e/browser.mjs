@@ -58,6 +58,11 @@ for (const n of ['Tankpárbaj', 'Légicsapás', 'Aknamező', 'Atombomba', 'Tankl
 await click('Futó felirat'); await page.waitForTimeout(4200); await shot('10-felirat');
 await click('Robbanás'); await page.waitForTimeout(2500); await click('Lejátszás hanggal'); await page.waitForFunction(() => dev.live.filter((v) => v > 90).length > 150, null, { timeout: 4000 }); // a villanás szinte mindenhol fehér
 await page.waitForTimeout(2500);
+// Minden effekt a saját színeivel indul, akármit választottál előtte; utána átszínezhető
+const colors = () => page.getByLabel(/^\d\. szín$/).evaluateAll((l) => l.map((x) => x.value).join());
+await click('Óceán'); assert.equal(await colors(), '#020a3a,#0061ff,#3af0ff'); await click('2. paletta'); assert.equal(await colors(), '#ff2d55,#ff9500,#ffe14d');
+await click('Mátrix'); assert.equal(await colors(), '#00ff41'); await click('Óceán'); assert.equal(await colors(), '#020a3a,#0061ff,#3af0ff'); await click('2. paletta'); await click('Eredeti színek'); assert.equal(await colors(), '#020a3a,#0061ff,#3af0ff');
+await shot('25-szinek', { fullPage: true }); await click('Tanklövés 2'); await click('Lejátszás hanggal'); await page.waitForTimeout(4250); await shot('26-tank2'); await page.waitForTimeout(4900); await shot('27-tank2');
 // Zene: 120-as ütemű mű-dob a megosztott hangban
 await page.evaluate(() => { navigator.mediaDevices.getDisplayMedia = async () => { const a = new AudioContext(), out = a.createMediaStreamDestination(); window.stopMusic = () => a.close(); for (let i = 0; i < 40; i++) { const o = a.createOscillator(), g = a.createGain(), t = a.currentTime + 0.2 + i * 0.5; o.frequency.value = 70; g.gain.setValueAtTime(0, t - 0.01); g.gain.linearRampToValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.25); o.connect(g).connect(out); o.start(t - 0.01); o.stop(t + 0.3); } return out.stream; }; });
 await click('Zenevillogás'); await click('Figyelés indítása');

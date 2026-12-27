@@ -18,6 +18,7 @@ export function createMouse(app) {
   const { state, persist, render, input } = app;
   let ms = null, busy = false, sending = false, tried = false, off = false, warned = false, draft = null, dpi = 0, picked = null, shownEffect = '', last = '', repeat = 0, lastAt = 0;
   // closing: épp zárja az eszközt; stopping: vészleállítás; attaching, saving: a futó művelet; confirming: a visszaszámláló ablak
+  let scene = '', checkedAt = 0, sentAt = 0, retakes = 0;
   let failing = 0, closing = false, stopping = false, attaching = null, saving = null, confirming = null;
   const clone = (o) => structuredClone(o);
   const holder = document.getElementById('mouse');
@@ -131,9 +132,12 @@ export function createMouse(app) {
     else if (!dark && ['sync', 'own'].includes(m.light)) zones = clickMouse(zones, clicks, t).map((c) => c.map(Math.round));
     if (!document.hidden && !holder.hidden) for (const p of paths) p.style.stroke = `rgb(${zones[p.dataset.zone].map((v) => 34 + Math.round(v * 0.867))})`;
     if (!ms || busy || sending) return;
+    // Téma- vagy profilváltáskor újra átveszi a fényt, közben pedig másodpercenként ellenőrzi, hogy nála van-e
+    const now2 = performance.now(), name = `${app.profile().id}/${app.profile().light}/${app.profile().live.effect}/${m.light}`;
+    if (name !== scene) { scene = name; ms.owned = false; last = ''; shownEffect = ''; }
     const effect = m.light === 'hw' && !dark && !level ? JSON.stringify(m.hw) : '';
     let job = null;
-    if (effect) { if (effect !== shownEffect) job = async () => { await ms.setEffect({ ...m.hw, color: hexToRgb(m.hw.color) }); shownEffect = effect; last = ''; }; } else {
+    if (!effect && now2 - checkedAt > 1000) { checkedAt = now2; job = async () => { if (await ms.checkLights()) { retakes++; last = ''; } }; } else if (effect) { if (effect !== shownEffect) job = async () => { await ms.setEffect({ ...m.hw, color: hexToRgb(m.hw.color) }); shownEffect = effect; last = ''; }; } else {
       const key = zones.join();
       // Az egér egy képkockát késik, ezért változás után még kétszer elküldi az utolsót
       if (key !== last) repeat = 2; else if (repeat > 0) repeat--; else if (now - lastAt < 1000) return;
@@ -141,7 +145,7 @@ export function createMouse(app) {
     }
     if (!job) return;
     sending = true;
-    job().then(() => { failing = 0; }).catch((e) => { // egy-egy kimaradt küldés nem szakadás
+    job().then(() => { failing = 0; sentAt = performance.now(); }).catch((e) => { // egy-egy kimaradt küldés nem szakadás
       failing ||= now; console.warn('Egér:', e.message);
       if (performance.now() - failing > 4000) { failing = 0; drop(`Megszakadt a kapcsolat az egérrel: ${e.message}`); }
     }).finally(() => { sending = false; });
@@ -303,6 +307,6 @@ export function createMouse(app) {
         h('span', {}, !ms.info ? '' : dirty() ? 'A módosítások még nincsenek az egéren.' : 'Az egér naprakész.'), ms.info && h('button', { class: 'quiet', onclick: async () => { if (await app.ask({ title: 'Visszaállítod az egér eredeti beállításait?', text: 'Az első csatlakozáskor talált DPI, gombok és fény kerül vissza.', ok: 'Visszaállítás' })) restore(); } }, 'Eredeti beállítások'),
         h('button', { class: 'quiet', onclick: () => navigator.clipboard.writeText(diagnostics()).then(() => toast('Vágólapra másolva'), app.fail) }, 'Hibakeresési adatok másolása'))];
   }
-  const diagnostics = () => JSON.stringify({ eger: ms.device.productName, pid: ms.device.productId.toString(16), funkciok: ms.index, memoria: ms.info, onboard: ms.onboard, hasznalt: ms.used, konyvtar: ms.directory && [...ms.directory.subarray(0, 32)].map((v) => v.toString(16).padStart(2, '0')).join(''), serult: ms.damaged, szektor: ms.sector, dpi: ms.dpiRange, profil: ms.profile && [...ms.profile].map((v) => v.toString(16).padStart(2, '0')).join('') });
+  const diagnostics = () => JSON.stringify({ eger: ms.device.productName, pid: ms.device.productId.toString(16), funkciok: ms.index, memoria: ms.info, onboard: ms.onboard, hasznalt: ms.used, fenyVissza: retakes, utolsoFeny: Math.round(performance.now() - sentAt), konyvtar: ms.directory && [...ms.directory.subarray(0, 32)].map((v) => v.toString(16).padStart(2, '0')).join(''), serult: ms.damaged, szektor: ms.sector, dpi: ms.dpiRange, profil: ms.profile && [...ms.profile].map((v) => v.toString(16).padStart(2, '0')).join('') });
   return { panel, dpiShow, tick, auto, quit, emergency, connected: () => !!ms, needsAudio: () => light().light === 'own' && light().effect === 'flash', tried: () => tried };
 }

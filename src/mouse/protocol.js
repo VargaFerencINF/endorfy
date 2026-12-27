@@ -76,7 +76,8 @@ export class GamingMouse {
       if (e.reportId !== LONG && e.reportId !== SHORT) return;
       const b = new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength);
       if (b[0] !== WIRED) return;
-      if (this.index.memory && b[1] === this.index.memory && b[2] === 0x10) { this.onLevel?.(b[3]); return; }
+      if (this.index.memory && b[1] === this.index.memory && (b[2] & 15) === 0) { this.owned = false; if (b[2] === 0x10) this.onLevel?.(b[3]); return; } // profil- vagy DPI-váltás: a fényt újra át kell venni
+      if (this.index.effects && b[1] === this.index.effects && (b[2] & 15) === 0) { this.owned = false; return; } // pihenés vagy ébredés
       if (!w) return;
       if (b[1] === 0xff && b[2] === w.feature && b[3] === w.call) w.done({ error: b[4] });
       else if (b[1] === w.feature && b[2] === w.call) w.done({ data: b.slice(3) });
@@ -257,6 +258,13 @@ export class GamingMouse {
   async takeLights() { if (this.index.effects) await this.call('effects', 5, [1, 3, 7]); this.owned = true; this.lastZones = null; }
   releaseLights() { return this.exclusive(() => this.#release()); }
   async #release() { this.owned = false; if (this.index.effects) await this.call('effects', 5, [1, 0, 0]); }
+  // Az egér magától is visszaveheti a fényét: olyankor a színeket elfogadja, de nem mutatja. Igaz, ha ez történt.
+  checkLights() { return this.exclusive(async () => {
+    if (!this.owned || this.stopped || !this.index.effects || this.blind) return false;
+    if ((await this.call('effects', 5, [0]))[1] === 3) { this.seen = true; return false; }
+    if (!this.seen) { this.blind = true; return false; } // ez a változat nem árulja el, ki vezérli
+    this.owned = false; return true;
+  }); }
   // stopped: visszaállítás után már nem veszi át újra a fényt
   setEffect(light) { return this.exclusive(() => (this.stopped ? undefined : this.#effect(light))); }
   setZones(colors) { return this.exclusive(() => (this.stopped ? undefined : this.#zones(colors))); }

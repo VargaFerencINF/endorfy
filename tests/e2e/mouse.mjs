@@ -1,5 +1,5 @@
 // Az egér helyreállítása: a rossz gombkiosztás semmilyen megszakítás után nem maradhat az egéren.
-//   node tests/e2e/mouse.mjs [hub,smart,replug,crash,quit]
+//   node tests/e2e/mouse.mjs [themes,hub,smart,replug,crash,quit]
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -29,6 +29,9 @@ const mem = (q) => q.evaluate(() => [...rat.sectors.get(1).subarray(44, 48)].joi
 const start = async (o = {}) => { const q = await open({ store: { mouse: { enabled: true, smart: {} } }, hub: 0, ...o }); await q.waitForTimeout(700); await q.click1('Egér'); return q; };
 const pick = async (q, name) => { const b = q.locator('.mouse-button').nth(3); if (await b.getAttribute('aria-pressed') !== 'true') await b.click(); await q.locator('.below .choices').last().getByRole('button', { name, exact: true }).click(); };
 const S = {
+ // Témák közt kattintgatva sem eshet ki a szinkronból, akkor sem, ha az egér közben visszaveszi a fényét
+ async themes() { const q = await start(); await q.click1('Fények'); await q.click1('Élő effekt'); const live = () => q.waitForFunction(() => { const s = JSON.stringify(rat.shown); const r = window.was && window.was !== s; window.was = s; return r && rat.control === 3; }, null, { timeout: 4000, polling: 300 });
+  for (const n of ['Hullám', 'Óceán', 'Tanklövés 2', 'Diszkó', 'Mátrix', 'Plazma']) { await q.click1(n); await live(); await q.evaluate(() => { rat.control = 0; }); await live(); } console.log('themes ok', q.errs); },
  // A valódi eset: megy a G HUB, a felhasználó leállítja, az egér néma. Kattintás nélkül kell megjavulnia.
  async hub() { const q = await open({ hub: 0, before: 'window.hubOn = true; rat.hubLeft(); rat.sectors.get(1).copyWithin(48, 32, 200);' }); await q.waitForTimeout(3000); assert.equal(await q.evaluate(() => rat.opened), false, 'amíg fut a G HUB, nem nyúl hozzá');
   await q.evaluate(() => { hubOn = false; }); await q.waitForFunction(() => rat.clicks && rat.mode === 1, null, { timeout: 8000 }); await q.getByText('már magától is működik').waitFor(); await q.waitForFunction(() => rat.shown);

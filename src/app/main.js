@@ -554,9 +554,9 @@ function livePanel(p) {
   const l = p.live, fx = LIVE_EFFECTS[l.effect] ?? LIVE_EFFECTS.aurora, set = (k) => (v) => { l[k] = v; persist(); };
   const times = (v) => `${v.toFixed(1)}×`;
   const group = (title, test) => [h('h2', {}, title), h('div', { class: 'tiles' }, Object.entries(LIVE_EFFECTS).filter(([, x]) => test(x)).map(([id, x], i) => {
-    const stops = x.stops && l.effect !== id ? x.stops : l.stops, set = { ...l, pal: palette(stops), ramp: ramp(stops), count: stops.length, speed: 1, scale: 1 };
-    return tile({ name: x.name, pressed: id === l.effect, offset: i * 1.7, draw: (k, t, demo) => (id === 'code' ? palette(l.stops)(Math.hypot(k.x - 0.5, k.y - 0.5) - t * 0.3) : x.fn(k, t, set, demo)),
-      onclick: () => { if (x.stops && l.effect !== id) l.stops = [...x.stops]; l.effect = id; stopSource(); persist(); render(); } });
+    const stops = l.effect !== id ? x.stops ?? l.stops : l.stops, set = { ...l, pal: palette(stops), ramp: ramp(stops), count: stops.length, speed: 1, scale: 1 };
+    return tile({ name: x.name, pressed: id === l.effect, offset: i * 1.7, draw: (k, t, demo) => (id === 'code' ? palette(stops)(Math.hypot(k.x - 0.5, k.y - 0.5) - t * 0.3) : x.fn(k, t, set, demo)),
+      onclick: () => { if (x.stops) l.stops = [...x.stops]; /* mindig a saját színeivel indul */ extras.stopScene(); l.effect = id; stopSource(); persist(); render(); } });
   }))];
   const own = (x) => x === LIVE_EFFECTS.code || x === LIVE_EFFECTS.text;
   const rowPick = (k, label) => h('label', { class: 'row' }, label, select(l[k], ROW_KINDS, (v) => { l[k] = v; persist(); render(); }));
@@ -581,7 +581,8 @@ function livePanel(p) {
         h('div', { class: 'choices' }, PALETTES.map((s, i) => h('button', { class: 'strip', style: stripCss(s), 'aria-label': `${i + 1}. paletta`, pressed: s.join() === l.stops.join(), onclick: () => { l.stops = [...s]; persist(); render(); } }))),
         h('div', { class: 'row' }, l.stops.map((c, i) => h('input', { type: 'color', value: c, 'aria-label': `${i + 1}. szín`, oninput: (e) => { l.stops[i] = e.target.value; persist(); } })),
           l.stops.length < 8 && h('button', { class: 'quiet', onclick: () => { l.stops.push(l.stops.at(-1)); persist(); render(); } }, 'Szín hozzáadása'),
-          l.stops.length > 1 && h('button', { class: 'quiet', onclick: () => { l.stops.pop(); persist(); render(); } }, 'Utolsó törlése')),
+          l.stops.length > 1 && h('button', { class: 'quiet', onclick: () => { l.stops.pop(); persist(); render(); } }, 'Utolsó törlése'),
+          fx.stops && fx.stops.join() !== l.stops.join() && h('button', { class: 'quiet', onclick: () => { l.stops = [...fx.stops]; persist(); render(); } }, 'Eredeti színek')),
       ],
       fx.uses.includes('speed') && slider('Sebesség', l.speed, [0.1, 4, 0.1], times, set('speed')),
       fx.uses.includes('scale') && slider(l.effect === 'audio' ? 'Érzékenység' : 'Méret', l.scale, [0.3, 3, 0.1], times, set('scale')),
