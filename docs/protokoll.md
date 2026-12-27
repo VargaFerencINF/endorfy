@@ -64,9 +64,11 @@ A memória írása előtt a program a teljes profilt kiolvassa, csak a kért bá
 
 # Játékok
 
-A Kopogó a játékokhoz nem nyúl hozzá: nem olvassa a memóriájukat, nem tölt beléjük semmit, és a folyamatukat sem nyitja meg. A játék küldi az adatot erre a gépre.
+A Kopogó nem olvassa a játékok memóriáját, és a folyamatukat sem nyitja meg. A World of Tanks a kivétel abban, hogy oda egy modot tesz, a játék saját modmappájába. A játék küldi az adatot erre a gépre.
 
 - **Counter-Strike 2**: Game State Integration. A `gamestate_integration_kopogo.cfg` a játék `cfg` mappájába kerül; a játék HTTP-n küld a `127.0.0.1:38271` címre, titkos kulccsal.
 - **EA SPORTS WRC**: a játék UDP-telemetriája. A `Dokumentumok/My Games/WRC/telemetry/config.json` egy új bejegyzést kap, a csomag leírása az `udp/kopogo.json`. 31 bájt a `127.0.0.1:38272` címre: hét 4 bájtos tört (váltásjelző, fordulat, legnagyobb fordulat, sebesség, gáz, fék, kézifék), majd három 1 bájtos szám (fokozat, üres, hátramenet). Az eredeti beállításról `config.json.kopogo-mentes` néven másolat készül.
+
+- **World of Tanks**: a játéknak nincs beépített adatkapcsolata, ezért a `wot-mod/mod_kopogo.py` lefordítva a `mods/<verzió>` mappába kerül. Tízszer másodpercenként JSON-t küld a `127.0.0.1:38273` UDP-címre: életerő, sebesség, töltés, tár, tűz, csata állása, és számlálók (lövés, találat, kilövés, kivédett találat, hatodik érzék). Ellenfelekről nem küld semmit, a játékban nem jelenít meg semmit, és nem avatkozik be. A hívásokat a 2.4.2.2-es EU kliens szkriptjeihez ellenőriztem. Módosítás után: `python2.7 wot-mod/build.py`.
 
 **Védett mód.** 2,5 másodpercenként megnézi a futó programok nevét. Ismert játéknál vagy csalásvédelemnél leáll a `GetAsyncKeyState` lekérdezése, a `SendInput` és a képernyő figyelése. Ez nem rejtőzés: a program látható marad, csak nem csinál olyat, amit félre lehetne érteni.

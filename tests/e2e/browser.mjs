@@ -119,6 +119,7 @@ await wait(() => { const v = (id) => Math.max(...dev.live.subarray((125 - id) * 
 await click('Egér'); await click('Jobb klikk: Robbanás'); await page.waitForTimeout(1200); await page.locator('h1').click({ button: 'right' }); await page.waitForTimeout(330); await shot('19-kattintas');
 // Játékfények bemutatója
 await click('Játékfények'); await click('Counter-Strike 2 bemutató'); await wait(() => dev.live[(125 - 1) * 3 + 1] > 150); await page.waitForTimeout(1700); await shot('20-cs2');
+await click('World of Tanks bemutató'); await page.waitForTimeout(2150); await shot('22-wot'); await page.waitForTimeout(2300); await shot('23-wot'); await page.waitForTimeout(3700); await shot('24-wot');
 await click('EA SPORTS WRC bemutató'); await page.waitForTimeout(3900); await shot('21-wrc'); await click('EA SPORTS WRC bemutató');
 await click('Fények'); await click('Élő effekt'); await click('Robbanás'); await page.waitForTimeout(2600); await click('Lejátszás hanggal'); await wait(() => rat.shown[2].every((v) => v > 180));
 await page.evaluate(() => { const g = navigator.hid.getDevices; navigator.hid.getDevices = async () => [...await g(), rat]; });

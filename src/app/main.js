@@ -217,7 +217,7 @@ addEventListener('pointerdown', (e) => { if (!watching.click || safe) mouseClick
 async function tick() {
   const now = performance.now(), p = profile();
   readSource();
-  let colors = computeColors(now), shown = null, override = true, scene = null;
+  let colors = computeColors(now), shown = null, override = true, scene = null, inGame = false;
   if (extras.game) {
     const g = extras.game.colors(now); extras.gameTick();
     colors = new Map(keys.map((k) => [k.id, g.get(k.id) ?? [0, 0, 0]]));
@@ -229,7 +229,7 @@ async function tick() {
   } else if (dark || (native() && state.auto.sleep && system.idle >= state.auto.sleep * 60)) {
     colors = new Map(keys.map((k) => [k.id, [0, 0, 0]]));
   } else if (gameLights(now)) {
-    colors = link.colors(keys, now / 1000);
+    colors = link.colors(keys, now / 1000); inGame = true;
   } else {
     override = false;
     clicks = clicks.filter((c) => clickAlive(c, now / 1000));
@@ -240,7 +240,7 @@ async function tick() {
   if (level) { colors = dpiLight(colors, N_ROW, level); override = true; }
   paintScreen(shown ?? colors, now);
   drawTiles(keys, now);
-  mouse.tick(colors, keys, now, dark || (native() && !!state.auto.sleep && system.idle >= state.auto.sleep * 60), clicks);
+  mouse.tick(colors, keys, now, dark || (native() && !!state.auto.sleep && system.idle >= state.auto.sleep * 60), clicks, inGame ? link.mouse(now / 1000) : null);
   const wantLive = kb && !busy && (override || p.light === 'live' || p.light === 'paint');
   if (sending || !kb || busy) return;
   sending = true;
@@ -623,6 +623,7 @@ const actionKind = (a) => (!a ? 'factory' : a.type === 'raw' ? 'media' : a.type)
 const LINKED = {
   cs2: { name: 'Counter-Strike 2', text: 'A felső sor az életerőd, a számsor a tárad. Lövésre lövedék fut végig, ölésre robbanás jön, a bomba egyre gyorsabban villog, a vakítótól minden kifehéredik.', after: 'Ha fut a CS2, indítsd újra.' },
   wrc: { name: 'EA SPORTS WRC', text: 'A felső sor a fordulatszám, és villog, amikor váltani kell. A számsor a fokozatot mutatja, a W a gázt, az S a féket, a szóköz a kéziféket. Az út csíkjai a sebességgel futnak.', after: 'Ha fut a WRC, indítsd újra.' },
+  wot: { name: 'World of Tanks', text: 'A billentyűzet a tankod: a lánctalp a sebességeddel gördül, a cső lövéskor hátrarúg, tűznél lángol, találatkor megremeg. A felső sor az életerőd, a számsor a töltés vagy a tár. Ha észrevettek, az Esc villog. Az egér töltés közben piros, lövésre készen zöld.', after: 'Ha fut a World of Tanks, indítsd újra.', note: 'Bekapcsoláskor egy kis kiegészítő (mod) kerül a játékba. Csak a saját tankod állapotát küldi el erre a gépre, az ellenfelekről semmit.' },
 };
 async function setGame(game, on) {
   await desktop.gameSetup(game, on);
@@ -642,12 +643,12 @@ function setSafe(name) {
 function gamesPanel() {
   const g = state.games, exe = h('input', { type: 'text', 'aria-label': 'Játék programneve', placeholder: 'például jatek.exe', style: 'width:200px' });
   const add = () => { let n = exe.value.trim().toLowerCase(); if (!n) return; if (!n.endsWith('.exe')) n += '.exe'; if (/[\\/:*?"<>|]/.test(n)) { toast('Csak a program nevét írd be, útvonal nélkül.', true); return; } g.apps = [...new Set([...g.apps, n])]; persist(); sendGames().catch(fail); render(); };
-  const card = (id) => h('div', { class: 'card stack' }, h('h2', {}, LINKED[id].name), h('p', { class: 'soft' }, LINKED[id].text),
+  const card = (id) => h('div', { class: 'card stack' }, h('h2', {}, LINKED[id].name), h('p', { class: 'soft' }, LINKED[id].text), LINKED[id].note && h('p', { class: 'soft' }, LINKED[id].note),
     h('div', { class: 'row' }, native() && h('button', { class: `cap${g[id] ? '' : ' strong'}`, 'aria-label': `${LINKED[id].name} ${g[id] ? 'kikapcsolása' : 'bekapcsolása'}`, onclick: guard(() => setGame(id, !g[id])) }, g[id] ? 'Kikapcsolás' : 'Bekapcsolás'),
       h('button', { class: 'cap', 'aria-label': `${LINKED[id].name} bemutató`, onclick: () => { link.reset(); demo = demo?.game === id ? null : { game: id, from: performance.now() }; } }, 'Bemutató')),
     native() && h('p', { class: linkError[id] ? 'error' : 'soft' }, linkError[id] ?? (g[id] ? (link.game === id && link.active(performance.now() / 1000) && !demo ? 'Érkezik az adat a játékból.' : 'Várom a játékot.') : 'Ki van kapcsolva.')));
   return [!native() && h('p', {}, 'A játékhoz kötött fények a telepített Windows-programban működnek. A bemutató itt is megy.'),
-    h('div', { class: 'cols even' }, card('cs2'), card('wrc')),
+    h('div', { class: 'cols even' }, card('wot'), h('div', { class: 'stack' }, card('cs2'), card('wrc'))),
     h('div', { class: 'below card stack' }, h('h2', {}, 'Védett mód'),
       h('p', {}, safe ? (safe === 'mindig' ? 'Folyamatosan be van kapcsolva.' : `Most be van kapcsolva, mert fut: ${safe}`) : 'Most ki van kapcsolva, mert nem fut védett játék.'),
       h('p', { class: 'soft' }, 'Csalásvédelemmel futó játék mellett a Kopogó nem figyeli a billentyűket és az egeret, nem ír be szöveget, és nem nézi a képernyőt. A fények, a zene és a játék saját adatai tovább működnek. A leütésre és kattintásra induló fények ilyenkor szünetelnek.'),

@@ -95,6 +95,16 @@ await until('a WRC beállítása a helyére került', () => JSON.parse(readFileS
 const udp = dgram.createSocket('udp4'), lap = Buffer.alloc(31); [1, 7000, 8000, 40, 1, 0, 0].forEach((v, i) => lap.writeFloatLE(v, i * 4)); lap[28] = 4;
 await until('a WRC fokozata látszik a számsoron', async () => { for (let i = 0; i < 6; i++) { udp.send(lap, 38272, '127.0.0.1'); await sleep(50); } return (await led(25)).every((v) => v === 255); });
 udp.close();
+// World of Tanks: a mod a játék aktuális mappájába kerül, és az adata látszik
+const wot = path.join(steam, 'steamapps', 'common', 'World of Tanks', 'eu'); mkdirSync(wot, { recursive: true }); writeFileSync(path.join(wot, 'paths.xml'), '<root><Paths><Path>./res_mods/2.4.2.2</Path><Path mask="*.wotmod">./mods/2.4.2.2</Path></Paths></root>');
+await click('World of Tanks bekapcsolása');
+await until('a World of Tanks modja a helyére került', () => existsSync(path.join(wot, 'mods', '2.4.2.2', 'kopogo.lights_1.0.0.wotmod')));
+const tankUdp = dgram.createSocket('udp4'), tankState = (reload) => Buffer.from(JSON.stringify({ state: 'battle', period: 3, left: 500, win: null, health: 1000, maxHealth: 1000, speed: 5, reload, reloadBase: 8, clip: 1, clipSize: 1, ammo: 20, fire: false, count: { shot: 0, hit: 0, kill: 0, block: 0, seen: 0 } }));
+const drive = async (reload) => { for (let i = 0; i < 6; i++) { tankUdp.send(tankState(reload), 38273, '127.0.0.1'); await sleep(50); } return led(31); };
+await until('a tank töltve: a számsor zöld', async () => (await drive(0))[1] > 200);
+await until('töltés közben a számsor vége sötét', async () => Math.max(...await drive(7)) < 40);
+tankUdp.close();
+await click('World of Tanks kikapcsolása'); await until('kikapcsoláskor a mod eltűnik', () => !existsSync(path.join(wot, 'mods', '2.4.2.2', 'kopogo.lights_1.0.0.wotmod')));
 await click('Counter-Strike 2 kikapcsolása'); await until('kikapcsoláskor eltűnik a beállítófájl', () => !existsSync(path.join(cfg, 'gamestate_integration_kopogo.cfg')));
 
 // Kattintás másik programban, majd védett mód: egy csalásvédelem nevű folyamat alatt a figyelésnek meg kell állnia

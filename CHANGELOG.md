@@ -1,5 +1,11 @@
 # Változások
 
+## 2.6.0 (2026-12-27)
+
+- **World of Tanks**: a billentyűzet a tankod. A lánctalp a valódi sebességgel gördül, lövéskor a cső hátrarúg, tűznél lángol, találatkor megremeg. A felső sor az életerő, a számsor a töltés vagy a tár, az Esc a hatodik érzék. Kilövés, kivédett találat, győzelem és vereség is látszik.
+- Az egér World of Tanks közben a töltést mutatja: pirosból narancs, lövésre készen zöld.
+- A hozzá tartozó mod egy gombbal kerül a játékba, és játékfrissítés után magától átkerül az új verzióhoz. Csak a saját tank adatait küldi, csak erre a gépre.
+
 ## 2.5.0 (2026-12-27)
 
 - **Kattintásra induló fények**: bal klikkre lövés, jobb klikkre robbanás indul az egérből, és végigfut a billentyűzeten. A csatás jelenetekben a kattintás is lő.

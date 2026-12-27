@@ -25,7 +25,7 @@ Telepítés nélkül is kipróbálhatod: töltsd le a `kopogo.html` fájlt, és 
 | Beépített effektek, festés, kiosztás, makrók | igen | igen |
 | Zenevillogás, választható hangforrással | igen, bármelyik kimenetről | megosztás után vagy mikrofonról |
 | G102 / G203 egér: fény, DPI, gyakoriság, gombok | igen | igen |
-| Játékfények: Counter-Strike 2, EA SPORTS WRC | igen | csak bemutató |
+| Játékfények: World of Tanks, Counter-Strike 2, EA SPORTS WRC | igen | csak bemutató |
 | Védett mód csalásvédelemmel futó játék mellett | igen, magától | nem kell |
 | Élő effektek, jelenetek, rétegek, kijelzők a billentyűkön | igen, a háttérben is | nyitott ablaknál |
 | Reagálás minden programban leütött billentyűre | igen | nem |
@@ -46,6 +46,7 @@ A program a leütéseket nem naplózza és nem küldi sehová. Az internetet egy
 ```text
 src/app        felület: ablak, stílus, profilok tárolása
 src/keyboard   a billentyűzet protokollja, modellek, billentyűkódok
+wot-mod        a World of Tanks modja, fordítója és tesztje
 src/mouse      az egér protokollja, fényei és felülete
 src/lights     színek, effektek, jelenetek
 src/extras     automatika, okos billentyűk, hangok, játékok

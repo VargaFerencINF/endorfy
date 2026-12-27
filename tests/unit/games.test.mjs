@@ -52,7 +52,7 @@ test('CS2 fényei: életerő, tár, lövés, vakító, bomba', () => {
   assert.ok(l.active(50)); assert.ok(!l.active(80)); l.update('cs2', { player: { activity: 'menu', state: {} } }, 81); assert.ok(!l.active(81));
 });
 test('a bemutatók végig érvényes, látható színt adnak', () => {
-  for (const g of ['cs2', 'wrc']) { const l = new GameLink(); for (let t = 0; t < DEMO_LENGTH; t += 0.1) { l.update(g, demoState(g, t), t); assert.ok(l.active(t)); for (const c of l.colors(board, t).values()) assert.ok(c.length === 3 && c.every((v) => v >= 0 && v <= 255.01), `${g} ${t} ${c}`); } }
+  for (const g of ['cs2', 'wrc', 'wot']) { const l = new GameLink(); for (let t = 0; t < DEMO_LENGTH; t += 0.1) { l.update(g, demoState(g, t), t); assert.ok(l.active(t)); for (const c of l.colors(board, t).values()) assert.ok(c.length === 3 && c.every((v) => v >= 0 && v <= 255.01), `${g} ${t} ${c}`); } }
 });
 test('kattintás: jobbról indul, végigfut, majd eltűnik; DPI-jelzés', () => {
   for (const kind of ['shot', 'boom', 'wave']) {
@@ -61,4 +61,29 @@ test('kattintás: jobbról indul, végigfut, majd eltűnik; DPI-jelzés', () => 
   }
   assert.ok(Math.max(...board.filter((k) => k.x < 0.2).map((k) => Math.max(...clickLight(k, { kind: 'shot', at: 0, tone: 0.5 }, 0.5)))) > 80);
   const m = dpiLight(new Map(board.map((k) => [k.id, [200, 200, 200]])), [22, 23, 24, 25], { level: 1, count: 3 }); assert.deepEqual(m.get(23), [40, 130, 255]); assert.ok(Math.max(...m.get(24)) < 40); assert.ok(m.get(50)[0] < 40);
+});
+
+const pkg = path.resolve('desktop/kopogo.wotmod');
+test('WoT mod: a lefordított változat a forrásból készült, és a forrás működik', async () => {
+  const { crc32 } = await import('node:zlib'), { execFileSync } = await import('node:child_process'), zip = fs.readFileSync(pkg), at = zip.indexOf('mod_kopogo.pyc') + 'mod_kopogo.pyc'.length;
+  assert.deepEqual([...zip.subarray(at, at + 4)], [3, 0xf3, 13, 10], 'Python 2.7'); assert.equal(zip.readUInt32LE(at + 4), crc32(fs.readFileSync('wot-mod/mod_kopogo.py')), 'futtasd újra: python2.7 wot-mod/build.py');
+  if (process.platform === 'linux') assert.match(execFileSync('python3', ['wot-mod/test_mod.py'], { encoding: 'utf8' }), /mod rendben/);
+});
+test('WoT: megtalálja a játékot, frissítés után átviszi a modot, más modhoz nem nyúl', () => {
+  const root = temp(), game = path.join(root, 'World_of_Tanks_EU'), data = temp(), ver = (v) => fs.writeFileSync(path.join(game, 'paths.xml'), `<Path>./res_mods/${v}</Path><Path mask="*.wotmod">./mods/${v}</Path>`), has = (v) => fs.existsSync(path.join(game, 'mods', v, games.WOT_MOD));
+  fs.mkdirSync(path.join(game, 'mods/2.4.2.1'), { recursive: true }); ver('2.4.2.1'); fs.writeFileSync(path.join(game, 'mods/2.4.2.1/masik.wotmod'), 'x');
+  fs.mkdirSync(path.join(data, 'Wargaming.net/GameCenter'), { recursive: true }); fs.writeFileSync(path.join(data, 'Wargaming.net/GameCenter/preferences.xml'), `<a><working_dir>${game}</working_dir><working_dir>/nincs</working_dir></a>`);
+  assert.deepEqual(games.wotFolders(null, null, data), [game]);
+  assert.equal(games.setWot(game, true, pkg), true); assert.ok(has('2.4.2.1')); assert.equal(games.setWot(game, true, pkg), false);
+  ver('2.4.2.2'); assert.equal(games.setWot(game, true, pkg), true); assert.ok(has('2.4.2.2') && !has('2.4.2.1'));
+  games.setWot(game, false); assert.ok(!has('2.4.2.2')); assert.ok(fs.existsSync(path.join(game, 'mods/2.4.2.1/masik.wotmod')));
+});
+test('WoT fényei: töltés, lövés, sérülés, kilövés', () => {
+  const l = new GameLink(), s = (health, reload, count = {}, more = {}) => ({ state: 'battle', period: 3, left: 500, win: null, health, maxHealth: 1000, speed: 5, reload, reloadBase: 8, clip: 1, clipSize: 1, ammo: 20, fire: false, count: { shot: 0, hit: 0, kill: 0, block: 0, seen: 0, ...count }, ...more });
+  const row = (t) => Array.from({ length: 10 }, (_, i) => l.colors(board, t).get(22 + i)).filter((c) => Math.max(...c) > 60).length;
+  l.update('wot', s(1000, 0), 0); assert.equal(row(0), 10); assert.deepEqual(l.mouse(0)[0], [20, 255, 70]);
+  l.update('wot', s(1000, 8, { shot: 1 }), 1); assert.equal(l.shots.length, 1); assert.equal(row(1.5), 1, 'a töltés a csomagok között is halad'); assert.ok(l.mouse(1.5)[0][1] < 60);
+  l.update('wot', s(1000, 0, { shot: 1 }), 9); assert.equal(l.readyAt, 9); l.update('wot', s(600, 0, { shot: 1, seen: 1 }), 10); assert.equal(l.hurt, 10); assert.equal(l.seen, 10);
+  l.update('wot', s(0, 0, { shot: 1 }), 11); assert.equal(l.died, 11); assert.ok(bright(l.colors(board, 11.03)) > 150); assert.equal(l.mouse(11.1), null);
+  l.update('wot', { state: 'hangar' }, 12); assert.ok(!l.active(12)); l.update('wot', s(1000, 0), 13); assert.equal(l.shots.length, 0);
 });
