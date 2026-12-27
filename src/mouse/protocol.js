@@ -70,6 +70,7 @@ export function effectParams({ mode, color = [255, 255, 255], period = 5000, bri
 export class GamingMouse {
   constructor(device, { timeout = 600 } = {}) {
     this.device = device; this.timeout = timeout; this.queue = Promise.resolve(); this.waiting = null; this.index = {}; this.ticket = 0;
+    this.sent = []; this.stale = false; this.intruders = []; this.events = []; this.claimedAt = 0; // stale: a kirakott szín már nem biztosan a miénk; intruders: mikor írt a fényre egy másik program
     this.wrote = false; this.raw = null; this.onRepair = null; // írt-e már a memóriába; a javítás előtti nyers tartalom; ezt kapja meg a javítás előtt
     this.onLevel = null; // DPI-fokozat váltása az egér gombjával
     this.onReport = (e) => {
@@ -78,7 +79,13 @@ export class GamingMouse {
       const b = new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength);
       if (b[0] !== WIRED) return;
       if (this.index.memory && b[1] === this.index.memory && (b[2] & 15) === 0) { this.owned = false; if (b[2] === 0x10) this.onLevel?.(b[3]); return; } // profil- vagy DPI-váltás: a fényt újra át kell venni
-      if (this.index.effects && b[1] === this.index.effects && (b[2] & 15) === 0) { this.owned = false; return; } // pihenés vagy ébredés
+      if (this.index.effects && b[1] === this.index.effects && (b[2] & 15) === 0) { // pihenés (0) vagy ébredés: sorozatban, ritkulva jön, de elég egyszer visszavenni a fényt
+        const now = Date.now(); this.events = [...this.events.slice(-15), [now, b[2] >> 4, b[3]]]; this.stale = true;
+        if (b[3] && now - this.claimedAt > 2000) { this.claimedAt = now; this.owned = false; }
+        return;
+      }
+      // A gép minden programja megkapja az egér válaszait. Ha olyan fényküldést nyugtáz, amit nem mi küldtünk, akkor más is vezérli.
+      if (b[1] && (b[1] === this.index.zones || b[1] === this.index.effects) && [1, 5, 6, 7].includes(b[2] >> 4) && !this.sent.includes((b[1] << 8) | b[2])) { this.intruders = [...this.intruders.slice(-19), Date.now()]; this.stale = true; return; }
       if (!w) return;
       if (b[1] === 0xff && b[2] === w.feature && b[3] === w.call) w.done({ error: b[4] });
       else if (b[1] === w.feature && b[2] === w.call) w.done({ data: b.slice(3) });
@@ -148,7 +155,7 @@ export class GamingMouse {
   #request(feature, fn, params, once = false) {
     const run = this.queue.then(async () => {
       const packet = new Uint8Array(19), call = (fn << 4) | (this.ticket = (this.ticket % 15) + 1); // minden kérés saját sorszámot kap: egy késve érkező válasz nem kerülhet a következő helyére
-      packet.set([WIRED, feature, call]); packet.set(params, 3);
+      packet.set([WIRED, feature, call]); packet.set(params, 3); this.sent = [...this.sent.slice(-5), (feature << 8) | call];
       for (let attempt = 0; ; attempt++) {
         let timer;
         const reply = new Promise((done) => { timer = setTimeout(() => done(null), once ? this.timeout * 5 : this.timeout); this.waiting = { feature, call, done }; });
@@ -274,11 +281,19 @@ export class GamingMouse {
   setDpiLevel(i) { return this.call('memory', 12, [i]); }
 
   /* ---------- Fény ---------- */
-  async takeLights() { if (this.index.effects) await this.call('effects', 5, [1, 3, 7]); this.owned = true; this.lastZones = null; }
+  // 3: a program vezérel; 7: az effektek, a pihenés és a tárolt fény is a programé, így az egér magától nem nyúl hozzá
+  async takeLights() {
+    this.claimedAt = Date.now();
+    if (this.index.effects) { await this.call('effects', 5, [1, 3, 7]); if (!this.seen && (await this.call('effects', 5, [0]))[1] === 3) this.seen = true; }
+    this.owned = true; this.lastZones = null;
+  }
+  // Ír-e mostanában más program is a fényre
+  get contested() { const now = Date.now(); return this.intruders.filter((t) => now - t < 8000).length >= 3; }
   releaseLights() { return this.exclusive(() => this.#release()); }
   async #release() { this.owned = false; if (this.index.effects) await this.call('effects', 5, [1, 0, 0]); }
   // Az egér magától is visszaveheti a fényét: olyankor a színeket elfogadja, de nem mutatja. Igaz, ha ez történt.
   checkLights() { return this.exclusive(async () => {
+    if (this.blind && this.owned && Date.now() - this.claimedAt > 10000) { this.owned = false; return true; } // nem árulja el, ezért időnként biztosra megy
     if (!this.owned || this.stopped || !this.index.effects || this.blind) return null; // nem kérdezett semmit
     if ((await this.call('effects', 5, [0]))[1] === 3) { this.seen = true; return false; }
     if (!this.seen) { this.blind = true; return false; } // ez a változat nem árulja el, ki vezérli

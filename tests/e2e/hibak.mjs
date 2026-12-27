@@ -63,6 +63,16 @@ const T = {
     await click(p, 'Pillanatkép a Festésbe'); assert.ok(Object.keys(await paint()).length > 50); await click(p, 'Visszavonás'); assert.deepEqual(await paint(), { 44: '#123456' }); await click(p, 'Festés törlése'); assert.deepEqual(await paint(), {}); await click(p, 'Visszavonás'); assert.deepEqual(await paint(), { 44: '#123456' });
     await click(p, 'Élő effekt'); await click(p, 'Robbanás'); await click(p, 'Lejátszás hanggal'); await click(p, 'Festés'); await p.waitForFunction(() => dev.live && dev.live[(125 - 44) * 3] === 0x12, null, { timeout: 2000 }); await done(p);
   },
+  async rival() { // az egér fényét más is írja; pihenés és ébredés
+    const p = await open(1320, 900, { before: "window.dyn=true;window.lampOn=true;base.lightRivals=async()=>({names:[],lamp:lampOn,dynamic:lampOn&&dyn});window.steps=[];base.lightRivalFix=async(s)=>{steps.push(s);if(s==='windows')dyn=false;if(s==='service'){lampOn=false;clearInterval(war);}if(s==='undo'){dyn=lampOn=true;}};" + keep({ profiles: [{ id: 'a', name: 'Alap', light: 'paint', paintBase: '#00ff00' }], current: 'a' }) });
+    await p.waitForFunction(() => rat.shown?.[1]?.[1] === 255); await p.evaluate(() => { window.bad = window.all = 0; setInterval(() => { all++; if (rat.shown[1][0] === 255) bad++; }, 10); window.war = setInterval(() => rat.rival([255, 0, 0]), 500); });
+    await sleep(p, 5000); const share = await p.evaluate(() => bad / all); console.log(`idegen szín az idő ${Math.round(share * 100)}%-ában`); assert.ok(share < 0.2, String(share));
+    await menu(p, 'Egér'); await p.getByText('Más is vezérli az egér fényét', { exact: true }).waitFor({ timeout: 6000 }); if (process.argv[3]) await p.screenshot({ path: `${process.argv[3]}/rival.png` }); await click(p, 'Kikapcsolom a Windows fényeit'); await p.evaluate(() => { for (let i = 0; i < 4; i++) rat.rival([255, 0, 0]); });
+    await click(p, 'Logitech fényszolgáltatás leállítása'); await p.getByText('A Windows nem szól bele az egér fényébe.').waitFor({ timeout: 6000 }); await click(p, 'Visszakapcsolás'); assert.deepEqual(await p.evaluate(() => steps), ['windows', 'service', 'undo']);
+    // Ébredéskor egyszer veszi vissza, nem nyolcszor, és rögtön a saját színe látszik
+    await p.evaluate(() => { lampOn = false; }); await sleep(p, 2200); const takes = await p.evaluate(async () => { const f = rat.features[0x8071], run = rat.process.bind(rat); let n = 0; rat.process = (a, fn, x, o) => { if (a === f && fn === 5 && x[0] === 1) n++; return run(a, fn, x, o); }; await rat.activity(0); rat.control = 0; rat.shown = { 1: [9, 9, 9], 2: [9, 9, 9], 3: [9, 9, 9] }; await rat.activity(1); await new Promise((r) => setTimeout(r, 1300)); return n; });
+    assert.ok(takes >= 1 && takes <= 2, `visszavétel: ${takes}`); assert.deepEqual(await p.evaluate(() => rat.shown[2]), [0, 255, 0]); await done(p);
+  },
   async stuck() { // K2, K3, K4, A2, A4
     const p = await open(1320, 900); const mode = () => p.evaluate(() => dev.config[1]);
     await p.evaluate(() => { dev.config[1] = 5; }); await click(p, 'Hullám'); await p.waitForTimeout(700); const picked = (await stored(p)).profiles[0].hw.mode; assert.equal(await mode(), picked);

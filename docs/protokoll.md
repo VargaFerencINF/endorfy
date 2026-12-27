@@ -76,3 +76,7 @@ Az Arclight nem olvassa a játékok memóriáját, és a folyamatukat sem nyitja
 # Bluetooth
 
 A `desktop/bt.c` a Windows dokumentált hívásait használja (keresés, párosítás, szolgáltatások), és külön folyamatban fut (`bt-host.cjs`), hogy egy lefagyó illesztőprogram ne vigye magával a programot. A csatlakozás a hangmeghajtó `KSPROPERTY_ONESHOT_RECONNECT` kérésével indul; ha ez kevés, a zene és a kihangosító szolgáltatás újraindítása következik. Az alapértelmezett hangkimenet átállítására nincs hivatalos hívás, ott a hangváltó programok által is használt belső felületet hívja. A sorrend és a hibák kezelése a `desktop/bluetooth.cjs` fájlban van, szimulált eszközzel tesztelve.
+
+# Ki írja az egér fényét?
+
+A `8071` 5-ös funkciója csak azt mondja meg, hogy *valamilyen* program vezérel-e (3), azt nem, hogy melyik. A Logitech LampArray szolgáltatása (`logi_lamparray_service.exe`, a Windows Update telepíti) ugyanígy szoftveres módban küldi a Windows Dinamikus megvilágítását, ezért a lekérdezésből nem látszik. Az egér válaszait viszont minden megnyitott program megkapja: ha olyan fényküldést nyugtáz, amelyet nem mi küldtünk, akkor más is írja. Ilyenkor a saját szín azonnal újra kimegy. A `8071` 0-s eseménye pihenéskor (0) és ébredéskor (nem 0) sorozatban érkezik, erre csak egyszer kell visszavenni a vezérlést.

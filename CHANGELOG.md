@@ -1,5 +1,11 @@
 # Változások
 
+## 3.3.1 (2026-12-27)
+
+- **Az egér fénye nem él külön életet**: észreveszi, ha egy másik program is színeket küld az egérre, és azonnal visszateszi a sajátját.
+- **A Windows Dinamikus megvilágítása** az Egér oldalon egy gombbal kikapcsolható (és visszakapcsolható). Ezt a Logitech LampArray szolgáltatása küldi az egérre, a G HUB nélkül is.
+- Pihenés és ébredés után egyszer, villogás nélkül veszi vissza a fényt.
+
 ## 3.3.0 (2026-12-27)
 
 - **DPI-szintek ki- és bekapcsolása**: a DPI gomb csak a bekapcsolt szintek között lépked. Egy gombbal beállítható a 400, 800 és 1600.

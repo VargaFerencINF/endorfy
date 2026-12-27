@@ -151,6 +151,8 @@ export function createMouse(app) {
     const now2 = performance.now(), name = `${app.profile().id}/${app.profile().light}/${app.profile().live.effect}/${m.light}`;
     if (name !== scene) { scene = name; ms.owned = false; last = ''; shownEffect = ''; }
     const effect = m.light === 'hw' && !dark && !level ? JSON.stringify(m.hw) : '';
+    // Pihenés, ébredés vagy egy másik program közbeszólása után azonnal újraküldi a saját színét, nem várja ki a másodpercet
+    if (ms.stale) { ms.stale = false; last = ''; shownEffect = ''; }
     let job = null, asked = true;
     if (now2 - checkedAt > 1000) { checkedAt = now2; job = async () => { const lost = await ms.checkLights(); asked = lost !== null; if (lost) { retakes++; last = ''; shownEffect = ''; } }; } else if (effect) { if (effect !== shownEffect || !ms.owned) job = async () => { await ms.setEffect({ ...m.hw, color: hexToRgb(m.hw.color) }); shownEffect = effect; last = ''; }; } else {
       const key = zones.join();
@@ -240,6 +242,29 @@ export function createMouse(app) {
     for (const i of Object.keys(state.mouse.smart)) { const code = app.slotCode(`m${i}`); if (code) memory.setButton(draft, Number(i), encodeButton({ type: 'key', mods: code[1], usage: code[2] })); }
   }
 
+  /* ---------- Más program is írja a fényt ---------- */
+  // A Windows Update felrakja a Logitech LampArray szolgáltatást, ami a G HUB nélkül is fut, és a Windows Dinamikus megvilágítását küldi az egérre.
+  let rivals = { names: [], dynamic: false, lamp: false }, told = false, solving = false, noted = '';
+  const fought = () => !!ms && (ms.contested || (rivals.lamp && rivals.dynamic));
+  setInterval(async () => {
+    if (!ms || solving || !window.desktop?.lightRivals) return;
+    try { rivals = await window.desktop.lightRivals() ?? rivals; } catch { return; }
+    if (fought() && !told) { told = true; toast('Más is vezérli az egér fényét. Az Egér oldalon egy gombbal kikapcsolhatod.', true); }
+    if (JSON.stringify([rivals, fought()]) !== noted) { noted = JSON.stringify([rivals, fought()]); render(); }
+  }, 4000);
+  async function calm(step, done) {
+    solving = true; render();
+    try { await window.desktop.lightRivalFix(step); state.mouse.calmed = step !== 'undo'; persist(); if (ms) { ms.intruders = []; ms.owned = false; } rivals = await window.desktop.lightRivals(); toast(done); } catch (e) { app.fail(e); } finally { solving = false; render(); }
+  }
+  function rivalNote() {
+    const fix = !!window.desktop?.lightRivalFix;
+    if (!fought()) return fix && state.mouse.calmed && h('div', { class: 'row' }, h('span', { class: 'soft' }, 'A Windows nem szól bele az egér fényébe.'), h('button', { class: 'quiet', disabled: solving, onclick: () => calm('undo', 'A Windows Dinamikus megvilágítása újra működik') }, 'Visszakapcsolás'));
+    const other = rivals.names.join(', ');
+    return h('div', { class: 'stack wide', role: 'status' }, h('b', {}, 'Más is vezérli az egér fényét'),
+      h('p', {}, rivals.lamp ? (rivals.dynamic ? 'A Windows Dinamikus megvilágítása a saját színeit küldi az egérre. Ettől villog, vagy vált néha magától színt.' : 'A Dinamikus megvilágítás már ki van kapcsolva, de a Logitech fényszolgáltatása még mindig küldi a színeit. A leállításához a Windows engedélyt kér.') : other ? `Ez a program is fut, és szintén írja az egér fényét: ${other}. Zárd be, a tálcáról is.` : 'Egy másik program is küld színeket az egérre. Zárd be a többi fényvezérlő programot, a tálcáról is.'),
+      fix && rivals.lamp && h('button', { class: 'cap strong', disabled: solving, onclick: () => (rivals.dynamic ? calm('windows', 'A Dinamikus megvilágítás kikapcsolva') : calm('service', 'A Logitech fényszolgáltatása leállítva')) }, solving ? 'Egy pillanat…' : rivals.dynamic ? 'Kikapcsolom a Windows fényeit' : 'Logitech fényszolgáltatás leállítása'));
+  }
+
   /* ---------- Felület ---------- */
   const setting = (title, text, control) => h('div', { class: 'setting' }, h('span', {}, title), h('p', { class: 'soft' }, text), control);
   const color = (value, set, label) => h('input', { type: 'color', value, 'aria-label': label, oninput: (e) => { set(e.target.value); persist(); } });
@@ -260,7 +285,7 @@ export function createMouse(app) {
         ms?.info && ['static', 'breathing', 'cycle'].includes(w.mode) && h('button', { class: 'cap', onclick: () => { memory.setLight(draft, { ...w, color: hexToRgb(w.color) }); render(); toast('Bekerült a tervezetbe. A mentéshez kattints lent a Mentés az egérre gombra.'); } }, 'Ezt jegyezze meg az egér is')],
       off: () => [h('p', { class: 'soft' }, 'Az egér sötét marad, amíg az Arclight fut.')],
     };
-    return h('div', { class: 'card stack' }, h('h2', {}, 'Fény'), h('div', { class: 'segments', role: 'group', 'aria-label': 'Egér fénye' }, LIGHTS.map(([id, name]) => h('button', { class: 'segment', pressed: m.light === id, onclick: () => { m.light = id; persist(); render(); } }, name))), body[m.light]());
+    return h('div', { class: 'card stack' }, h('h2', {}, 'Fény'), rivalNote(), h('div', { class: 'segments', role: 'group', 'aria-label': 'Egér fénye' }, LIGHTS.map(([id, name]) => h('button', { class: 'segment', pressed: m.light === id, onclick: () => { m.light = id; persist(); render(); } }, name))), body[m.light]());
   }
   function reactCard() {
     const c = state.click, check = (label, on, set) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: on, onchange: (e) => { set(e.target.checked); persist(); render(); } }), label);
@@ -333,6 +358,6 @@ export function createMouse(app) {
         h('span', {}, !ms.info ? '' : dirty() ? 'A módosítások még nincsenek az egéren.' : 'Az egér naprakész.'), ms.info && h('button', { class: 'quiet', onclick: async () => { if (await app.ask({ title: 'Visszaállítod az egér eredeti beállításait?', text: 'Az első csatlakozáskor talált DPI, gombok és fény kerül vissza.', ok: 'Visszaállítás' })) restore(); } }, 'Eredeti beállítások'),
         h('button', { class: 'quiet', onclick: () => navigator.clipboard.writeText(diagnostics()).then(() => toast('Vágólapra másolva'), app.fail) }, 'Hibakeresési adatok másolása'))];
   }
-  const diagnostics = () => JSON.stringify({ eger: ms.device.productName, pid: ms.device.productId.toString(16), funkciok: ms.index, memoria: ms.info, javitasElott: state.mouse.broken[ms.device.productId], onboard: ms.onboard, hasznalt: ms.used, fenyVissza: retakes, utolsoFeny: Math.round(performance.now() - sentAt), konyvtar: ms.directory && [...ms.directory.subarray(0, 32)].map((v) => v.toString(16).padStart(2, '0')).join(''), serult: ms.damaged, szektor: ms.sector, dpi: ms.dpiRange, profil: ms.profile && [...ms.profile].map((v) => v.toString(16).padStart(2, '0')).join('') });
+  const diagnostics = () => JSON.stringify({ eger: ms.device.productName, pid: ms.device.productId.toString(16), funkciok: ms.index, memoria: ms.info, javitasElott: state.mouse.broken[ms.device.productId], onboard: ms.onboard, hasznalt: ms.used, fenyVissza: retakes, idegen: ms.intruders.length, vetelytars: rivals, jelzesek: ms.events.map(([t, fn, v]) => [Math.round((Date.now() - t) / 1000), fn, v]), latja: !!ms.seen, vak: !!ms.blind, utolsoFeny: Math.round(performance.now() - sentAt), konyvtar: ms.directory && [...ms.directory.subarray(0, 32)].map((v) => v.toString(16).padStart(2, '0')).join(''), serult: ms.damaged, szektor: ms.sector, dpi: ms.dpiRange, profil: ms.profile && [...ms.profile].map((v) => v.toString(16).padStart(2, '0')).join('') });
   return { panel, dpiShow, tick, auto, quit, emergency, connected: () => !!ms, needsAudio: () => light().light === 'own' && light().effect === 'flash', tried: () => tried };
 }

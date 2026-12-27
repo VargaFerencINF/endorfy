@@ -145,6 +145,10 @@ if (outputs.length > 1) {
 }
 const mic = (w) => page.evaluate((x) => desktop.mic(x), w); if (await mic(0) !== 2) { assert.equal(await mic(1), 1); assert.equal(await mic(0), 1); assert.equal(await mic(2), 0); console.log('ok: a mikrofon némítható'); } else console.log('nincs mikrofon a próbagépen');
 
+// Fényvetélytársak: a lekérdezés működik, a Windows-beállítás ki- és visszakapcsol
+const lamp = () => execFileSync('reg', ['query', 'HKCU\\Software\\Microsoft\\Lighting', '/v', 'AmbientLightingEnabled'], { encoding: 'utf8' }), rivals = await page.evaluate(() => desktop.lightRivals());
+assert.deepEqual(rivals, { names: [], lamp: false, dynamic: false }); await page.evaluate(() => desktop.lightRivalFix('windows')); assert.match(lamp(), /0x0/); await page.evaluate(() => desktop.lightRivalFix('undo')); assert.match(lamp(), /0x1/); console.log('ok: a Dinamikus megvilágítás átkapcsolható');
+
 // A G HUB futását észreveszi
 assert.equal(await page.evaluate(() => desktop.hubRunning()), false);
 const hubExe = path.join(steam, 'lghub_agent.exe'); copyFileSync('C:\\Windows\\System32\\PING.EXE', hubExe); spawn(hubExe, ['-n', '60', '127.0.0.1'], { stdio: 'ignore' });

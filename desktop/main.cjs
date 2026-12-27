@@ -310,6 +310,34 @@ handle('audio', (id) => {
 const HUB = ['lghub.exe', 'lghub_agent.exe', 'lghub_system_tray.exe'];
 handle('hub-running', () => !!win32 && win32.processes().some((n) => HUB.includes(n.toLowerCase())));
 handle('hub-close', () => new Promise((done) => { if (process.platform !== 'win32') done(); else execFile('taskkill', ['/F', ...HUB.flatMap((n) => ['/IM', n])], { windowsHide: true }, () => done()); }));
+// Más programok, amelyek ugyanennek az egérnek a fényét írják. A Logitech LampArray szolgáltatását a Windows Update telepíti, a G HUB nélkül is fut.
+const LAMP = 'logi_lamparray_service', LIGHTING = 'HKCU\\Software\\Microsoft\\Lighting', RIVALS = { 'openrgb.exe': 'OpenRGB', 'signalrgb.exe': 'SignalRGB', 'signalrgblauncher.exe': 'SignalRGB', 'artemis.ui.windows.exe': 'Artemis', 'lightingservice.exe': 'ASUS Aura' };
+const run = (file, args) => new Promise((done) => execFile(file, args, { windowsHide: true, timeout: 90000 }, (e, out) => done({ ok: !e, out: String(out ?? '') })));
+const lampRuns = () => win32.processes().some((n) => n.toLowerCase() === `${LAMP}.exe`);
+async function lightRivals() {
+  if (!win32) return { names: [], lamp: false, dynamic: false };
+  const names = win32.processes().map((n) => RIVALS[n.toLowerCase()]).filter(Boolean), lamp = lampRuns();
+  // Az érték hiányában a Windows alapból bekapcsolva tartja
+  return { names: [...new Set(names)], lamp, dynamic: lamp && !/AmbientLightingEnabled\s+REG_DWORD\s+0x0\b/i.test((await run('reg', ['query', LIGHTING, '/v', 'AmbientLightingEnabled'])).out) };
+}
+handle('light-rivals', lightRivals);
+handle('light-rival-fix', async (step) => {
+  if (!win32) throw new Error('Ez csak Windowson működik.');
+  const dynamic = async (on) => { if (!(await run('reg', ['add', LIGHTING, '/v', 'AmbientLightingEnabled', '/t', 'REG_DWORD', '/d', on ? '1' : '0', '/f'])).ok) throw new Error('A beállítást nem sikerült átírni. Kapcsold át kézzel: Gépház, Személyre szabás, Dinamikus megvilágítás.'); };
+  // Szolgáltatáshoz rendszergazdai engedély kell: a Windows megkérdezi
+  const service = (what) => run('powershell', ['-NoProfile', '-Command', `Start-Process cmd -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '/d /c ${what}'`]);
+  if (step === 'windows') return void await dynamic(false);
+  if (step === 'service') {
+    await service(`sc stop ${LAMP} & sc config ${LAMP} start= disabled`);
+    for (let i = 0; i < 20 && lampRuns(); i++) await new Promise((r) => setTimeout(r, 250));
+    if (lampRuns()) throw new Error('A szolgáltatás még fut. Ha a Windows engedélyt kért, fogadd el, és próbáld újra.');
+    return undefined;
+  }
+  if (step !== 'undo') throw new Error('Ismeretlen lépés.');
+  await dynamic(true);
+  const at = await run('sc', ['qc', LAMP]); if (at.ok && /START_TYPE\s*:\s*4/.test(at.out)) await service(`sc config ${LAMP} start= auto & sc start ${LAMP}`);
+  return undefined;
+});
 handle('mic', (want) => (win32 ? win32.mic([1, 2].includes(want) ? want : 0) : 2));
 // A Bluetooth külön folyamatban él. Ha egy illesztőprogram nem válaszol, ezt a folyamatot cseréli le, a program megy tovább.
 let btHost = null, btNext = 0;
