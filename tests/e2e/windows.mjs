@@ -27,7 +27,7 @@ const oldPage = oldBrowser.contexts()[0].pages()[0]; await oldPage.getByRole('bu
 await oldPage.evaluate(() => desktop.prefs({ autostart: true })); await oldBrowser.close().catch(() => {});
 execFileSync(setup, ['/S', '/RUN'], { stdio: 'inherit' });
 await until('telepítve', () => existsSync(exe)); await until('átköltözés után magától elindult', running);
-assert.equal(oldApp.exitCode, 0, 'a régi szabályosan lépett ki'); assert.ok(!existsSync(oldExe), 'a régi program eltűnt');
+await until('a régi program kilépett', () => oldApp.exitCode !== null || oldApp.signalCode !== null); assert.equal(oldApp.exitCode, 0, 'a régi szabályosan lépett ki'); assert.ok(!existsSync(oldExe), 'a régi program eltűnt');
 await sleep(3000); const runKey = execFileSync('reg', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'], { encoding: 'utf8' }); assert.match(runKey, /Arclight\.exe/); assert.doesNotMatch(runKey, /Kopogo\.exe/); console.log('ok: az automatikus indítás is átköltözött');
 spawn(exe, ['--quit'], { stdio: 'ignore' }); await until('kilépett', () => !running());
 // A 2.6.0 modja egy korábbi telepítésből: az első indításnak ki kell vennie
