@@ -1,5 +1,9 @@
 # Változások
 
+## 2.4.2 (2026-12-27)
+
+- Javítva: a Start menüs „Kopogó visszaállítás” és a Beállítások visszaállító gombja után a program nem lépett ki.
+
 ## 2.4.1 (2026-12-27)
 
 - **Fontos javítás a G102 egérhez**: mentéskor elcsúszhatott az egér gombkiosztása, és utána nem működött a kattintás. Az írás mostantól soha nem ismétel meg adatot, hiba esetén elölről kezdi, és visszateszi az előző állapotot.

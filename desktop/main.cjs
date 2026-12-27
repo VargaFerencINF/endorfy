@@ -77,10 +77,11 @@ function panic() {
   if (panicking) return;
   panicking = quitting = true;
   globalShortcut.unregisterAll();
-  ipcMain.once('quit-ready', () => app.exit(0));
   setTimeout(() => app.exit(0), 20000);
   send('panic');
 }
+// A felület jelzi, ha végzett; ez indításkori (--reset) és gombos visszaállításnál is kiléptet
+ipcMain.on('quit-ready', () => app.exit(0));
 app.on('second-instance', (_, args) => { if (args.includes('--reset')) panic(); else if (win) show(); });
 app.on('window-all-closed', () => app.quit());
 // Kilépéskor a felület még visszaadja a fényeket a billentyűzetnek.
@@ -91,7 +92,6 @@ app.on('before-quit', (e) => {
   if (!win || win.isDestroyed()) return;
   e.preventDefault();
   const finish = () => app.exit(0);
-  ipcMain.once('quit-ready', finish);
   setTimeout(finish, 1500);
   send('quit');
 });
@@ -119,6 +119,7 @@ app.whenReady().then(() => {
   } catch (e) { tray = null; console.error('Nincs tálcaikon:', e); }
   globalShortcut.register(PANIC, panic);
   createWindow((process.argv.includes('--hidden') || process.argv.includes('--reset')) && !!tray);
+  if (process.argv.includes('--reset')) setTimeout(() => app.exit(0), 30000);
 });
 
 /* ---------- Kérések a felülettől ---------- */

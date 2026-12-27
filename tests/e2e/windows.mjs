@@ -80,6 +80,10 @@ assert.deepEqual(errors, []);
 press(0x4b, [0x11, 0x12, 0x10]);
 await until('a vészbillentyű bezárta a programot', () => app.exitCode !== null || app.signalCode !== null);
 await browser.close().catch(() => {});
+// A Start menüs visszaállítás magától lefut, és kilép (a 30 mp-es végső leállítás előtt)
+const reset = spawn(exe, ['--reset'], { stdio: 'inherit' }), started = Date.now();
+await until('a Start menüs visszaállítás kilépett', () => reset.exitCode !== null);
+console.log('ok: visszaállítás ideje mp:', Math.round((Date.now() - started) / 1000)); assert.ok(Date.now() - started < 25000);
 notepad.kill();
 
 execFileSync(path.join(dir, 'Eltavolitas.exe'), ['/S']);
