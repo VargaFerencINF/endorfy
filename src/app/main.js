@@ -734,7 +734,7 @@ async function checkOutput() {
   const outs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audiooutput'), main = outs.find((d) => d.deviceId === 'default') ?? outs[0];
   const key = main ? `${main.groupId}|${main.label}` : '', changed = outputKey !== null && key !== outputKey;
   outputKey = key; outputName = (main?.label ?? '').replace(/^(Default|Alapértelmezett) - /, '');
-  if (changed && desktop && source?.kind === 'system') { stopSource(); resumed = ''; }
+  if (changed && desktop && (!source || source.kind === 'system')) { stopSource(); resumed = ''; }
   if (changed) render();
 }
 navigator.mediaDevices?.addEventListener('devicechange', () => setTimeout(() => checkOutput().catch(() => {}), 500));
@@ -785,7 +785,7 @@ async function startDesktop() {
     try { if (kb) { if (liveOn) await kb.endLive(); await kb.close(); } } catch { /* a billentyűzet magától is visszaáll */ }
     desktop.quitReady();
   });
-  addEventListener('kopogo-resume', () => { const need = LIVE_EFFECTS[profile().live.effect]?.needs; if (need && !source) startSource(need === 'screen' ? 'screen' : 'system').catch(fail); });
+  addEventListener('kopogo-resume', () => { const need = LIVE_EFFECTS[profile().live.effect]?.needs; if (need && !source) startSource(need === 'screen' ? 'screen' : 'system').catch((e) => fail(need === 'audio' ? new Error('Nem sikerült a gép hangját figyelni. Ellenőrizd, hogy van-e bekapcsolt hangkimenet a Windowsban.') : e)); });
   render();
 }
 const extras = createExtras({ state, persist, render, profile, switchProfile, stopSource, setDark, isDark: () => dark, native, ask, usageName: (u) => usageName(u, state.legend), hslHex: (...a) => rgbToHex(hsl(...a)) });
