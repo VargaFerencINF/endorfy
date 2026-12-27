@@ -78,7 +78,7 @@ export const MOODS = [
   ['Házibuli', { effect: 'disco', stops: ['#ff0055', '#ffee00', '#00ffcc', '#8800ff'], speed: 1, scale: 1 }],
   ['Csillagos ég', { effect: 'stars', stops: ['#3355ff', '#ffffff', '#99ccff'], speed: 0.6, scale: 1.2 }],
   ['Jégverés', { effect: 'rain', stops: ['#aef1ff', '#4aa8ff', '#ffffff'], speed: 2, scale: 1.4 }],
-  ['Tankcsata', { effect: 'tank', stops: ['#5f8f2e', '#a01000', '#ff4a00', '#ffb000', '#fff6d0'], speed: 1, scale: 1 }],
+  ['Tankcsata', { effect: 'tank', stops: ['#2fbf1f', '#a01000', '#ff4a00', '#ffb000', '#fff6d0'], speed: 1, scale: 1 }],
   ['Plazmabomba', { effect: 'boom', stops: ['#1a0a5e', '#5b2bff', '#22c8ff', '#f0fbff'], speed: 1, scale: 1.2 }],
   ['Őrjárat', { effect: 'scanner', stops: ['#ff0000'], speed: 1.2, scale: 1 }],
 ];
@@ -191,7 +191,7 @@ export const LIVE_EFFECTS = {
   text: { name: 'Futó felirat', hint: 'A szöveged végigfut a billentyűzeten.', uses: ['speed'],
     fn: (k, t, p) => (textPixel(p.text, k, t) ? p.ramp(k.x) : mul(p.ramp(1 - k.x), 0.03)) },
   tank: { name: 'Tanklövés', hint: 'Egy tank előregördül és tüzel. Ha gépelsz, a leütött billentyűt veszi célba.', uses: ['speed', 'scale'], reactive: true, scene: true, length: TANK_LENGTH,
-    stops: ['#5f8f2e', '#a01000', '#ff4a00', '#ffb000', '#fff6d0'], fn: (k, t, p, input) => tankScene(k, t, sceneColors(p, true), input) },
+    stops: ['#2fbf1f', '#a01000', '#ff4a00', '#ffb000', '#fff6d0'], fn: (k, t, p, input) => tankScene(k, t, sceneColors(p, true), input) },
   boom: { name: 'Robbanás', hint: 'Lökéshullám, tűzgömb és szétrepülő szilánkok. Minden leütés robban.', uses: ['speed', 'scale'], reactive: true, scene: true, length: BOOM_LENGTH,
     stops: ['#a01000', '#ff4a00', '#ffb000', '#fff6d0'], fn: (k, t, p, input) => boomScene(k, t, sceneColors(p, false), input) },
   trail: { name: 'Utánfény', hint: 'A leütött billentyű felizzik, majd lassan elhalványul.', uses: ['speed'], reactive: true,
@@ -220,6 +220,13 @@ export const LIVE_EFFECTS = {
         if (age < 1 && d < 0.17 * p.scale && (d < 0.02 || seed < 0.5)) c = add(c, mul(p.pal(h.tone + seed * 0.2), (1 - age) * clamp(1 - Math.abs(age * 0.3 - d) / 0.12)));
       }
       return c;
+    } },
+  flash: { name: 'Zenevillogás', hint: 'A gépen éppen szóló zenére villog: ütemre az egész billentyűzet új színre vált, közben minden billentyű a saját hangmagasságára pislákol.', uses: ['scale'], needs: 'audio',
+    fn: (k, t, p, input) => {
+      const m = input.music, own = hash(k.id, 3), band = input.bands[Math.floor(own * 16)] * p.scale;
+      const base = p.pal(m.count * 0.381 + own * 0.12), spark = clamp(band * 1.15 - 0.2) ** 1.4;
+      const hit = m.beat * Math.min(1, 0.55 + 0.45 * p.scale);
+      return mix(mul(base, clamp(0.02 + 0.6 * spark + hit)), [255, 255, 255], clamp(hit - 0.72) * 1.6);
     } },
   audio: { name: 'Hangsáv', hint: 'A hang mélyebb részei balra, a magasak jobbra ugranak.', uses: ['scale'], needs: 'audio',
     fn: (k, t, p, input) => {

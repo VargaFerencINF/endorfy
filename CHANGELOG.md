@@ -1,5 +1,12 @@
 # Változások
 
+## 2.2.0 (2026-12-27)
+
+- **Zenevillogás**: a gépen éppen szóló zenére villog a billentyűzet. Felismeri az ütemet, halk zenénél is működik, és követi, ha másik hangkimenetre váltasz.
+- Jobban kivehető tank: külön színű lánctalp, páncéltest, torony, cső, fényszóró és villogó antenna, alatta talaj.
+- Szebb robbanás: gomolygó tűzgömb, másodlagos robbanások, éles lökéshullám, ívben hulló szilánkok és füst.
+- Pontosabb Hangsáv és Hanglüktetés, folyamatosabb élő fények.
+
 ## 2.1.0 (2026-12-27)
 
 - **Tanklövés**: egy tank begördül a billentyűzetre, tüzel, és a lövedék becsapódik. Gépelés közben a leütött billentyűket lövi.

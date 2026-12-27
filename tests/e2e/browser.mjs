@@ -54,7 +54,14 @@ await page.getByLabel('Képlet').fill('[255, 0, x * 255]'); await wait(() => dev
 for (const n of ['Tanklövés', 'Robbanás', 'Tankcsata', 'Óceán', 'Lávalámpa', 'Mátrix', 'Tűzijáték', 'Pásztázó', 'Szívverés', 'Diszkó', 'Futó felirat', 'Felhevülés', 'Kereszt', 'Szikrák', 'Hanglüktetés', 'Lepj meg', 'Tábortűz']) { await click(n); await page.waitForTimeout(90); }
 await click('Futó felirat'); await page.waitForTimeout(4200); await shot('10-felirat');
 await click('Robbanás'); await page.waitForTimeout(2500); await click('Lejátszás hanggal'); await page.waitForFunction(() => dev.live.filter((v) => v > 90).length > 150, null, { timeout: 4000 }); // a villanás szinte mindenhol fehér
-await page.waitForTimeout(1900); await click('Utánfény'); await page.locator('h1').click(); await page.keyboard.press('KeyQ');
+await page.waitForTimeout(2500);
+// Zene: 120-as ütemű mű-dob a megosztott hangban
+await page.evaluate(() => { navigator.mediaDevices.getDisplayMedia = async () => { const a = new AudioContext(), out = a.createMediaStreamDestination(); window.stopMusic = () => a.close(); for (let i = 0; i < 40; i++) { const o = a.createOscillator(), g = a.createGain(), t = a.currentTime + 0.2 + i * 0.5; o.frequency.value = 70; g.gain.setValueAtTime(0, t - 0.01); g.gain.linearRampToValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.25); o.connect(g).connect(out); o.start(t - 0.01); o.stop(t + 0.3); } return out.stream; }; });
+await click('Zenevillogás'); await click('A gépen szóló hang');
+const flashes = await page.evaluate(async () => { let n = 0, high = false; const end = performance.now() + 4000; while (performance.now() < end) { const s = dev.live.reduce((a, b) => a + b, 0) / 312; if (s > 70 && !high) { n++; high = true; } if (s < 35) high = false; await new Promise((r) => setTimeout(r, 15)); } return n; });
+console.log('Villanás 4 mp alatt (120 BPM):', flashes); assert.ok(flashes >= 6 && flashes <= 9);
+await shot('15-zene'); await click('Megosztás leállítása');
+await click('Utánfény'); await page.locator('h1').click(); await page.keyboard.press('KeyQ');
 await page.waitForFunction((l) => Math.max(...dev.live.subarray(l * 3, l * 3 + 3)) > 120, led);
 await click('Neonváros'); await page.getByLabel('Leütésre', { exact: true }).selectOption('rings'); await page.getByLabel('F-sor').selectOption('hour'); await page.getByLabel('Számsor').selectOption('minute');
 await page.waitForTimeout(100); await shot('11-retegek', { fullPage: true });

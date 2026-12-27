@@ -21,6 +21,7 @@ Telepítés nélkül is kipróbálhatod: töltsd le a `kopogo.html` fájlt, és 
 | Funkció | Windows-program | `kopogo.html` |
 | --- | --- | --- |
 | Beépített effektek, festés, kiosztás, makrók | igen | igen |
+| Zenevillogás a gépen szóló hangra | igen, kérdés nélkül | megosztás után |
 | Élő effektek, jelenetek, rétegek, kijelzők a billentyűkön | igen, a háttérben is | nyitott ablaknál |
 | Reagálás minden programban leütött billentyűre | igen | nem |
 | Okos billentyűk: program, weboldal, szöveg, profil, jelenet | igen | nem |

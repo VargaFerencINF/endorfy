@@ -9,6 +9,7 @@ import { assignSlots, slotCode, slotKeys, isNight, SLOT_COUNT } from '../../src/
 import { startGame } from '../../src/extras/games.js';
 import { MOODS } from '../../src/lights/effects.js';
 import { BOOM_LENGTH, FIRE_AT, HIT_AT } from '../../src/lights/animations.js';
+import { MusicAnalyser } from '../../src/lights/music.js';
 import { FakeDevice } from '../helpers/fake.js';
 
 const open = async (o) => { const d = new FakeDevice(o); const k = new Keyboard(d, { timeout: 100 }); await k.open(); return [k, d]; };
@@ -101,7 +102,7 @@ test('import: hibás és veszélyes adat kiszűrve', () => {
 });
 test('minden effekt érvényes színt ad', () => {
   const l = newProfile('').live, pal = palette(l.stops), set = { ...l, pal, ramp: ramp(l.stops), count: 3, code: compileFormula(l.code, pal) };
-  const input = { last: new Map([[40, 0.5]]), heat: new Map([[40, 0.7]]), hits: [{ x: 0.5, v: 0.1, at: 0, tone: 0.3 }], bands: new Array(16).fill(0.5), screen: null, now: 1 };
+  const input = { last: new Map([[40, 0.5]]), heat: new Map([[40, 0.7]]), hits: [{ x: 0.5, v: 0.1, at: 0, tone: 0.3 }], bands: new Array(16).fill(0.5), music: { beat: 1, count: 3, level: 0.5 }, screen: null, now: 1 };
   for (const t of [0, 0.37, 5.1, 912.4]) for (const x of [0, 0.5, 1]) for (const y of [0, 1]) {
     const k = { id: 40, fromBottom: 2, x, y, v: y * 0.3, aspect: 0.3 };
     for (const [n, fx] of Object.entries(LIVE_EFFECTS)) { const c = fx.fn(k, t, set, input); assert.ok(c.length === 3 && c.every((v) => Number.isFinite(v) && v >= -0.01 && v <= 256), `${n} ${c}`); }
@@ -158,7 +159,7 @@ test('tanklövés: előbb a torkolat villan, aztán a célpont robban', () => {
   const fx = LIVE_EFFECTS.tank, input = { hits: [], now: 0 }, set = { ramp: ramp(fx.stops), pal: palette(fx.stops), count: 5, scale: 1, speed: 1, once: true };
   const light = (x, t) => Math.max(...[1, 2, 3].map((r) => Math.max(...fx.fn({ id: 50 + r, x, v: 0.28 * (1 - (r + 0.5) / 6), y: 0.5, aspect: 0.28, fromBottom: r }, t, set, input))));
   const right = (t) => Math.max(...[0.6, 0.7, 0.8, 0.9].map((x) => light(x, t)));
-  assert.ok(right(1.0) < 20 && light(0.38, FIRE_AT + 0.02) > 150 && right(FIRE_AT + 0.05) < 60);
+  assert.ok(right(1.0) < 20 && light(0.46, FIRE_AT + 0.02) > 150 && right(FIRE_AT + 0.05) < 60);
   assert.ok(right(HIT_AT + 0.05) > 200);
   assert.ok(right(HIT_AT + BOOM_LENGTH - 0.01) < 40, 'a végére elhal');
 });
@@ -166,4 +167,18 @@ test('robbanás: minden leütés a saját helyén robban', () => {
   const fx = LIVE_EFFECTS.boom, set = { ramp: ramp(fx.stops), pal: palette(fx.stops), count: 4, scale: 1, speed: 1, quiet: true };
   const at = (x) => Math.max(...fx.fn({ id: 9, x, v: 0.1, y: 0.3, aspect: 0.28, fromBottom: 2 }, 0, set, { now: 5, hits: [{ x: 0.2, v: 0.1, at: 4.85, tone: 0.4 }] }));
   assert.ok(at(0.2) > 150); assert.ok(at(0.9) < 10);
+});
+
+test('zene: 120 BPM-es dobot követ halkan is, csendben sötét, és nem villog túl sűrűn', () => {
+  const play = (gain, beatEvery, seconds) => {
+    const m = new MusicAnalyser(); let top = 0; const at = [];
+    for (let i = 0; i < seconds * 30; i++) {
+      const now = i / 30, kick = Math.exp(-(now % beatEvery) / 0.08), data = new Uint8Array(1024).map((_, b) => gain * (b < 7 ? 60 + 180 * kick : b < 300 ? 70 + 12 * Math.sin(i * 1.3 + b) : 5)), was = m.count;
+      m.update(data, 23.4, now); if (m.count > was) at.push(now); top = Math.max(top, ...m.bands);
+    }
+    return { at, top };
+  };
+  for (const gain of [1, 0.3]) { const { at, top } = play(gain, 0.5, 10); assert.ok(at.length >= 17 && at.length <= 21, `${gain}: ${at.length} ütem`); assert.ok(top > 0.9); assert.ok(at.slice(2).every((t) => t % 0.5 < 0.1 || t % 0.5 > 0.45)); }
+  assert.deepEqual(play(0, 0.5, 3), { at: [], top: 0 });
+  const fast = play(1, 0.1, 6).at; assert.ok(fast.every((t, i) => !i || t - fast[i - 1] >= 0.33));
 });

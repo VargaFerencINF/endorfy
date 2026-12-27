@@ -2,6 +2,7 @@ import { MODELS, FACTORY_CODES } from '../keyboard/models.js';
 import { Keyboard, VENDOR_ID, USAGE_PAGE, CFG, macroBytes } from '../keyboard/protocol.js';
 import { LIVE_EFFECTS, HARDWARE_MODES, palette, ramp, hsl, hexToRgb, rgbToHex, compileFormula } from '../lights/effects.js';
 import { LEGENDS, MODIFIERS, MEDIA, SHORTCUTS, MACRO_MODES, PRODUCTS, usageLabel, usageName, usageList, encodeAction, describeAction, shortAction, codeUsage, eventUsage, textToEvents, releaseHeld } from '../keyboard/keys.js';
+import { MusicAnalyser } from '../lights/music.js';
 import { h, select, slider, toast, ask, download } from './ui.js';
 import { createExtras, assignSlots, slotCode, slotKeys, isNight } from '../extras/extras.js';
 import { load, save, newProfile, newMacro, cleanProfile } from './store.js';
@@ -10,7 +11,8 @@ const $ = (id) => document.getElementById(id);
 const state = load();
 const desktop = window.desktop; // csak a telepített programban létezik
 let prefs = null, displays = [], dark = false, returnTo = null, system = { cpu: 0, ram: 0, idle: 0, caps: false }, battery = null;
-const input = { hits: [], last: new Map(), heat: new Map(), bands: new Array(16).fill(0), screen: null, now: 0 };
+const input = { hits: [], last: new Map(), heat: new Map(), bands: new Array(16).fill(0), screen: null, now: 0, music: new MusicAnalyser() };
+input.bands = input.music.bands;
 let view = 'light', brush = '#ff3d81', selected = null, macroId = null;
 let kb = null, busy = false, liveOn = false, layout, keys = [], posOf = new Map(), ledOf = new Map();
 let source = null, formula = { key: null, run: null, error: null };
@@ -40,9 +42,11 @@ function buildBoard() {
     const el = h('button', { class: ww < 26 ? 'key small' : 'key', type: 'button', style: box(x - grow / 2, y - Math.min(grow, 4) / 2, ww, hh), 'data-id': id }, label);
     return { id, el, label, x: (x + kw / 2) / layout.w, y: (y + kh / 2) / layout.h, v: (y + kh / 2) / layout.w, aspect: layout.h / layout.w };
   });
-  // sorok alulról számozva, a futó felirathoz
+  // sorok alulról számozva, a futó felirathoz és a tankhoz
   const rows = [...new Set(keys.filter((k) => k.x < 0.6).map((k) => Math.round(k.y * layout.h / 8)))].sort((a, b) => b - a).filter((r, i, all) => !i || all[i - 1] - r > 1);
   for (const k of keys) k.fromBottom = rows.reduce((best, r, i) => (Math.abs(r * 8 - k.y * layout.h) < Math.abs(rows[best] * 8 - k.y * layout.h) ? i : best), 0);
+  const gun = keys.find((k) => k.fromBottom === 3);
+  for (const k of keys) k.gunV = gun.v;
   const plate = $('plate');
   plate.style.aspectRatio = `${W} / ${H}`;
   plate.replaceChildren(...keys.map((k) => k.el));
@@ -132,7 +136,7 @@ function computeColors(now) {
     const second = LIVE_EFFECTS[p.live.second]?.reactive ? LIVE_EFFECTS[p.live.second] : null, top = hexToRgb(p.live.topColor), topSet = { ...set, pal: () => top, ramp: () => top, scale: 1, speed: 1, quiet: true };
     phase += dt * p.live.speed;
     input.now = now / 1000;
-    input.hits = input.hits.filter((x) => (input.now - x.at) * p.live.speed < 2.3);
+    input.hits = input.hits.filter((x) => (input.now - x.at) * p.live.speed < 2.9);
     try {
       for (const key of keys) {
         let c = fx.fn(key, phase, set, input);
@@ -218,18 +222,18 @@ async function tick() {
     await dropDevice(`Megszakadt a kapcsolat: ${e.message}`);
   } finally { sending = false; }
 }
-const clock = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),40)'], { type: 'text/javascript' })));
+const clock = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),33)'], { type: 'text/javascript' })));
 
 /* ---------- Hang és képernyő ---------- */
 function stopSource() {
   source?.stream.getTracks().forEach((t) => t.stop());
   source?.audio?.close();
-  source = null; input.screen = null; input.bands.fill(0);
+  source = null; input.screen = null; input.music.reset(); input.bands = input.music.bands;
 }
 async function startSource(kind) {
   stopSource();
   const stream = kind === 'mic' ? await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } })
-    : await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 20 }, ...(desktop ? {} : { systemAudio: 'include' }), audio: kind === 'system' ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false } : false });
+    : await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: kind === 'screen' ? 20 : 1 }, ...(desktop ? {} : { systemAudio: 'include' }), audio: kind === 'system' ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false } : false });
   if (kind === 'screen') {
     const video = h('video', { muted: true }); video.muted = true; video.srcObject = stream; await video.play();
     const c = h('canvas', { width: 40, height: 14 });
@@ -237,11 +241,11 @@ async function startSource(kind) {
   } else {
     if (!stream.getAudioTracks().length) { stream.getTracks().forEach((t) => t.stop()); throw new Error('A megosztásban nem volt hang. Próbáld újra, és pipáld be a hang megosztását.'); }
     const audio = new AudioContext(), an = audio.createAnalyser();
-    an.fftSize = 2048; an.smoothingTimeConstant = 0.72;
+    an.fftSize = 2048; an.smoothingTimeConstant = 0.35; an.minDecibels = -85; an.maxDecibels = -15;
     audio.createMediaStreamSource(new MediaStream(stream.getAudioTracks())).connect(an);
     source = { kind, stream, audio, an, data: new Uint8Array(an.frequencyBinCount) };
   }
-  stream.getTracks().forEach((t) => t.addEventListener('ended', () => { if (source?.stream === stream) { stopSource(); render(); } }));
+  stream.getTracks().forEach((t) => t.addEventListener('ended', () => { if (source?.stream === stream) { stopSource(); resumed = ''; setTimeout(render, 800); } }));
   render();
 }
 function readSource() {
@@ -250,13 +254,10 @@ function readSource() {
     input.screen = source.ctx.getImageData(0, 0, 40, 14);
   } else if (source?.an) {
     source.an.getByteFrequencyData(source.data);
-    const hz = source.audio.sampleRate / source.an.fftSize;
-    for (let i = 0; i < 16; i++) {
-      const from = Math.max(1, Math.floor((40 * 2 ** (i * 0.53)) / hz)), to = Math.max(from + 1, Math.ceil((40 * 2 ** ((i + 1) * 0.53)) / hz));
-      let peak = 0;
-      for (let b = from; b < to && b < source.data.length; b++) peak = Math.max(peak, source.data[b]);
-      input.bands[i] = (peak / 255) ** 1.6;
-    }
+    input.music.update(source.data, source.audio.sampleRate / source.an.fftSize, performance.now() / 1000);
+    input.bands = input.music.bands;
+    const meter = $('music-level');
+    if (meter) meter.value = Math.min(1, Math.max(...input.bands));
   }
 }
 
@@ -434,7 +435,8 @@ function livePanel(p) {
       h('h2', {}, fx.name),
       h('p', { class: 'soft' }, fx.hint),
       fx.needs && h('div', { class: 'row' }, source ? h('button', { class: 'cap', onclick: () => { stopSource(); render(); } }, 'Megosztás leállítása')
-        : (fx.needs === 'screen' ? [['screen', 'Képernyő megosztása']] : [['system', 'Gép hangja'], ['mic', 'Mikrofon']]).map(([k, name]) => h('button', { class: 'cap strong', onclick: guard(() => startSource(k)) }, name))),
+        : (fx.needs === 'screen' ? [['screen', 'Képernyő megosztása']] : [['system', 'A gépen szóló hang'], ['mic', 'Mikrofon']]).map(([k, name]) => h('button', { class: 'cap strong', onclick: guard(() => startSource(k)) }, name))),
+      fx.needs === 'audio' && source && h('div', { class: 'meter' }, h('meter', { id: 'music-level', min: 0, max: 1, value: 0, 'aria-label': 'Bejövő hang' }), h('p', { class: 'soft' }, source.kind === 'mic' ? 'Bejövő hang a mikrofonból.' : `Bejövő hang innen: ${outputName || 'a gép hangkimenete'}. Ha a sáv nem mozog, itt nem szól semmi.`)),
       fx.scene && h('button', { class: 'cap', onclick: () => extras.playScene(l.effect) }, 'Lejátszás hanggal'),
       fx.reactive && !native() && h('p', { class: 'soft' }, 'Böngészőben csak az ebben az ablakban leütött billentyűkre reagál. A telepített program minden leütést észrevesz.'),
       fx.needs === 'screen' && displays.length > 1 && h('label', { class: 'row' }, 'Melyik képernyő', select(state.display ?? displays.find((d) => d.primary)?.id, displays.map((d) => [d.id, d.name]), (v) => { state.display = Number(v); desktop.useDisplay(state.display); stopSource(); persist(); render(); })),
@@ -726,6 +728,16 @@ addEventListener('blur', () => { if (recording?.held.size) { recording.macro.eve
 
 /* ---------- Telepített program ---------- */
 let watching = {}, hotkeysKey = '', resumed = '';
+let outputName = '', outputKey = null;
+// Ha fejhallgatóra vagy másik kimenetre váltasz, a hangfigyelés átáll az újra.
+async function checkOutput() {
+  const outs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audiooutput'), main = outs.find((d) => d.deviceId === 'default') ?? outs[0];
+  const key = main ? `${main.groupId}|${main.label}` : '', changed = outputKey !== null && key !== outputKey;
+  outputKey = key; outputName = (main?.label ?? '').replace(/^(Default|Alapértelmezett) - /, '');
+  if (changed && desktop && source?.kind === 'system') { stopSource(); resumed = ''; }
+  if (changed) render();
+}
+navigator.mediaDevices?.addEventListener('devicechange', () => setTimeout(() => checkOutput().catch(() => {}), 500));
 function syncDesktop() {
   if (!desktop || !prefs) return;
   const p = profile(), l = p.live, live = p.light === 'live', fx = LIVE_EFFECTS[l.effect];
@@ -779,6 +791,7 @@ async function startDesktop() {
 const extras = createExtras({ state, persist, render, profile, switchProfile, stopSource, setDark, isDark: () => dark, native, ask, usageName: (u) => usageName(u, state.legend), hslHex: (...a) => rgbToHex(hsl(...a)) });
 navigator.getBattery?.().then((b) => { battery = b; }).catch(() => {});
 clock.onmessage = tick;
+checkOutput().then(() => source && render()).catch(() => {});
 refreshSlots(); buildBoard(); render(); setStatus();
 if (desktop) startDesktop().catch(fail);
 if (navigator.hid) autoAttach();

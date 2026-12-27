@@ -38,8 +38,8 @@ async function still(name, prepare) {
   await page.close();
 }
 await Promise.all([
-  film('tankloves', async (p) => { await click(p, 'Tanklövés'); await click(p, 'Lejátszás hanggal'); }, 3.75),
-  film('robbanas', async (p) => { await click(p, 'Robbanás'); await click(p, 'Lejátszás hanggal'); }, 1.62),
+  film('tankloves', async (p) => { await click(p, 'Tanklövés'); await click(p, 'Lejátszás hanggal'); }, 4.38),
+  film('robbanas', async (p) => { await click(p, 'Robbanás'); await click(p, 'Lejátszás hanggal'); }, 2.28),
   still('fenyek', async (p) => { await click(p, 'Élő effekt'); await click(p, 'Neonváros'); }),
   still('kiosztas', async (p) => { await click(p, 'Élő effekt'); await click(p, 'Naplemente'); await click(p, 'Kiosztás'); await p.locator('.key[data-id="63"]').click(); await click(p, 'Billentyű vagy kombináció'); }),
 ]);

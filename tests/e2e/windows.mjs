@@ -36,6 +36,11 @@ const keys = (text) => execFileSync('powershell', ['-NoProfile', '-Command', `Ad
 await page.evaluate(() => { window.got = []; desktop.onKeys((k) => window.got.push(...k.down)); });
 await until('más programban leütött billentyűt is észrevesz', async () => { keys('qqqqqqqqqq'); return page.evaluate(() => got.includes(0x14)); });
 
+// Hangkimenet figyelése: a próbagépen nincs hangkártya, ezért csak kiírjuk, mire jutott
+await click('Zenevillogás'); await sleep(3000);
+console.log('hangfigyelés:', await page.evaluate(async () => ({ fut: !!document.getElementById('music-level'), uzenet: document.getElementById('toast').textContent, kimenetek: (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audiooutput').map((d) => d.label) })));
+await click('Utánfény');
+
 // Okos billentyű: F13-ra szöveget ír a Jegyzettömbbe
 await click('Kiosztás'); await page.locator('.key[data-id="15"]').click(); await click('Okos billentyű');
 await page.getByLabel('Mit csináljon').selectOption('text'); await page.getByLabel('Beírandó szöveg').fill('Őrült írógép'); await page.locator('h1').click();
