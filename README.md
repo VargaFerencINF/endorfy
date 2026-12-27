@@ -1,24 +1,28 @@
 # Kopogó
 
 Saját vezérlőprogram Endorfy vezetékes billentyűzetekhez (Omnis, Thock, Thock TKL, Thock Compact, Thock 75%).
-Egyetlen fájl, telepítés nélkül: a `kopogo.html`.
 
-## Használat
+Két formában használható:
 
-1. Zárd be a gyári Endorfy programot, a tálcáról is.
-2. Nyisd meg a `kopogo.html` fájlt Chrome-ban vagy Edge-ben. (Firefox és Safari nem éri el a billentyűzetet.)
-3. Kattints a **Csatlakozás** gombra, és válaszd ki a billentyűzetet.
+- **Windows-program** (`Kopogo-telepito-*.exe`): a háttérben is fut, és minden funkciót tud.
+- **Weboldal** (`kopogo.html`): telepítés nélkül nyitható meg Chrome-ban vagy Edge-ben, kevesebb funkcióval.
 
-A profilok a böngészőben tárolódnak. A Beállítások fülön fájlba menthetők.
+Használat előtt zárd be a gyári Endorfy programot, a tálcáról is.
 
-## Mi marad meg a billentyűzeten?
+## Mit tud?
 
-| Funkció | A program nélkül is működik |
-| --- | --- |
-| Beépített effektek | igen |
-| Festés, mentés után | igen |
-| Kiosztás és makrók, feltöltés után | igen |
-| Élő effektek (hangsáv, képernyő, saját képlet és a többi) | nem, csak nyitott ablak mellett |
+| Funkció | Windows-program | Weboldal |
+| --- | --- | --- |
+| Beépített effektek, festés, kiosztás, makrók | igen | igen |
+| Élő effektek, rétegek, kijelzők a billentyűkön | igen, a háttérben is | nyitott ablaknál |
+| Reagálás minden programban leütött billentyűre | igen | nem |
+| Okos billentyűk (program, weboldal, szöveg, profil) | igen | nem |
+| Profilváltás az előtérben lévő program szerint, elalvás | igen | nem |
+| Kopogáshang, időzítő, játékok, statisztika | igen | csak ebben az ablakban |
+
+A beépített effektek, a mentett festés, a feltöltött kiosztás és a makrók a billentyűzetben maradnak, a program nélkül is működnek.
+
+A program a leütéseket nem naplózza és nem küldi sehová. A statisztika külön bekapcsolható, és csak darabszámot tárol.
 
 ## Fejlesztés
 
@@ -26,12 +30,17 @@ A profilok a böngészőben tárolódnak. A Beállítások fülön fájlba menth
 npm install
 npm run build
 npm test
+npm run installer
 ```
+
+A telepítőhöz `nsis`, `gcc-mingw-w64-x86-64` és `unzip` kell. A `.github/workflows/windows.yml` minden módosítás után elkészíti, és valódi Windowson ki is próbálja.
 
 - `src/protocol.js`: a billentyűzet HID-parancsai
 - `src/effects.js`: beépített effektek rajza és az élő effektek
 - `src/keys.js`: billentyűkódok, feliratok, műveletek
 - `src/models.js`: modellek billentyűhelyei
+- `src/extras.js`, `src/sounds.js`, `src/games.js`: automatika, okos billentyűk, hangok, játékok
+- `desktop/`: a Windows-program kerete (Electron), a natív modul (`win32.c`) és a telepítő
 - `tests/browser.mjs`: böngészős végigpróbálás szimulált billentyűzettel (Playwright kell hozzá)
 
 A protokoll a gyári program elemzéséből és az [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB) EVision V2 vezérlőjének

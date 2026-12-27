@@ -1,4 +1,7 @@
 // Profilok tárolása a böngészőben, importált fájlok ellenőrzése.
+import { SMART } from './extras.js';
+import { SOUND_STYLES } from './sounds.js';
+
 const KEY = 'kopogo';
 const uid = () => Math.random().toString(36).slice(2, 10);
 
@@ -6,7 +9,8 @@ export const newProfile = (name) => ({
   id: uid(), name, light: 'hw',
   hw: { mode: 1, brightness: 4, speed: 2, direction: 0, random: true, color: '#2bb3ff' },
   paint: {}, paintBase: '#1b1430', paintBright: 100,
-  live: { effect: 'aurora', stops: ['#00e5a0', '#1677ff', '#b04dff'], speed: 1, scale: 1, angle: 20, bright: 100, code: 'szin(tavolsag(0.5, 0.5) * 2 - t * 0.3)', trusted: true },
+  live: { effect: 'aurora', stops: ['#00e5a0', '#1677ff', '#b04dff'], speed: 1, scale: 1, angle: 20, bright: 100, code: 'szin(tavolsag(0.5, 0.5) * 2 - t * 0.3)', trusted: true,
+    text: 'Szia!', second: 'none', topColor: '#ffffff', rowF: 'none', rowN: 'none', rowColor: '#ffffff', caps: false, paintOver: false },
   keymap: {}, macros: [],
 });
 export const newMacro = (name, events = []) => ({ id: uid(), name, events });
@@ -16,7 +20,8 @@ const hex = (v, d) => (/^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : d);
 const str = (v, d, n = 40) => (typeof v === 'string' && v.trim() ? v.slice(0, n) : d);
 const byte = (v) => Number.isInteger(v) && v >= 0 && v <= 255;
 
-function cleanAction(a) {
+function cleanAction(a, trusted) {
+  if (a?.type === 'smart' && Object.hasOwn(SMART, a.do)) return { type: 'smart', do: a.do, value: typeof a.value === 'string' ? a.value.slice(0, 2000) : '', trusted: trusted && a.trusted !== false };
   if (a?.type === 'off') return { type: 'off' };
   if (a?.type === 'key' && byte(a.usage) && byte(a.mods)) return { type: 'key', usage: a.usage, mods: a.mods };
   // Csak média- és rendszerkód; más típusú nyers kódot nem engedünk a billentyűzetre.
@@ -35,8 +40,9 @@ export function cleanProfile(p, trusted = false) {
   d.paintBase = hex(p.paintBase, d.paintBase);
   d.paintBright = num(p.paintBright, 0, 100, 100);
   const stops = Array.isArray(l.stops) ? l.stops.map((s) => hex(s, null)).filter(Boolean).slice(0, 8) : [];
-  d.live = { effect: str(l.effect, d.live.effect), stops: stops.length ? stops : d.live.stops, speed: num(l.speed, 0.1, 4, 1), scale: num(l.scale, 0.3, 3, 1), angle: num(l.angle, 0, 360, 20), bright: num(l.bright, 0, 100, 100), code: str(l.code, d.live.code, 2000), trusted: trusted && l.trusted !== false };
-  d.keymap = paint(p.keymap, cleanAction);
+  d.live = { effect: str(l.effect, d.live.effect), stops: stops.length ? stops : d.live.stops, speed: num(l.speed, 0.1, 4, 1), scale: num(l.scale, 0.3, 3, 1), angle: num(l.angle, 0, 360, 20), bright: num(l.bright, 0, 100, 100), code: str(l.code, d.live.code, 2000), trusted: trusted && l.trusted !== false,
+    text: str(l.text, d.live.text, 80), second: str(l.second, 'none'), topColor: hex(l.topColor, '#ffffff'), rowF: str(l.rowF, 'none'), rowN: str(l.rowN, 'none'), rowColor: hex(l.rowColor, '#ffffff'), caps: l.caps === true, paintOver: l.paintOver === true };
+  d.keymap = paint(p.keymap, (a) => cleanAction(a, trusted));
   d.macros = (Array.isArray(p.macros) ? p.macros : []).slice(0, 100).map((m) => ({
     id: str(m?.id, uid()), name: str(m?.name, 'Makró'),
     events: (Array.isArray(m?.events) ? m.events : []).slice(0, 2000).filter((e) => byte(e?.usage) && e.usage > 0).map((e) => ({ down: !!e.down, usage: e.usage, delay: num(e.delay, 0, 65535, 10) })),
@@ -44,14 +50,25 @@ export function cleanProfile(p, trusted = false) {
   return d;
 }
 
+const time = (v, d) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : d);
+const counts = (o) => Object.fromEntries(Object.entries(o ?? {}).filter(([, v]) => Number.isFinite(v) && v >= 0));
+function cleanExtras(raw) {
+  const a = raw?.auto ?? {}, n = a.night ?? {}, s = raw?.sound ?? {}, t = raw?.stats ?? {};
+  return {
+    auto: { rules: (Array.isArray(a.rules) ? a.rules : []).filter((r) => typeof r?.app === 'string' && typeof r?.profile === 'string'), upload: a.upload === true, sleep: num(a.sleep, 0, 120, 0), night: { on: n.on === true, from: time(n.from, '22:00'), to: time(n.to, '07:00'), level: num(n.level, 5, 100, 30) } },
+    sound: { on: s.on === true, style: Object.hasOwn(SOUND_STYLES, s.style) ? s.style : 'thock', volume: num(s.volume, 5, 100, 50), release: s.release !== false },
+    stats: { on: t.on === true, total: num(t.total, 0, Infinity, 0), keys: counts(t.keys), days: counts(t.days) },
+    best: counts(raw?.best), slots: counts(raw?.slots), signal: raw?.signal === 'combo' ? 'combo' : 'f13', uploaded: raw?.uploaded ?? {}, display: raw?.display ?? null,
+  };
+}
+
 export function load() {
   let raw = null;
   try { raw = JSON.parse(localStorage.getItem(KEY)); } catch { /* sérült adat: tiszta indulás */ }
   const profiles = (raw?.profiles ?? []).map((p) => { const c = cleanProfile(p, true); c.id = str(p.id, c.id); return c; });
   if (!profiles.length) profiles.push(newProfile('Alap'));
-  return { profiles, current: profiles.some((p) => p.id === raw?.current) ? raw.current : profiles[0].id, legend: ['hu', 'us', 'de'].includes(raw?.legend) ? raw.legend : 'hu', models: raw?.models ?? {}, backups: raw?.backups ?? {}, demo: raw?.demo ?? { model: 'thock', layout: 'ansi' } };
+  return { profiles, current: profiles.some((p) => p.id === raw?.current) ? raw.current : profiles[0].id, legend: ['hu', 'us', 'de'].includes(raw?.legend) ? raw.legend : 'hu', models: raw?.models ?? {}, backups: raw?.backups ?? {}, demo: raw?.demo ?? { model: 'thock', layout: 'ansi' }, ...cleanExtras(raw) };
 }
 export function save(state) {
-  const { profiles, current, legend, models, backups, demo } = state;
-  try { localStorage.setItem(KEY, JSON.stringify({ profiles, current, legend, models, backups, demo })); return true; } catch { return false; }
+  try { localStorage.setItem(KEY, JSON.stringify(state)); return true; } catch { return false; }
 }

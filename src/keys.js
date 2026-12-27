@@ -1,4 +1,5 @@
 // Billentyűkódok, feliratok és hozzárendelhető műveletek.
+import { SMART, RISKY } from './extras.js';
 
 const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const US = { 0x2d: '-', 0x2e: '=', 0x2f: '[', 0x30: ']', 0x31: '\\', 0x32: '#', 0x33: ';', 0x34: "'", 0x35: '`', 0x36: ',', 0x37: '.', 0x38: '/', 0x64: '\\' };
@@ -77,6 +78,7 @@ export function describeAction(a, macros, legend) {
     case 'key': return [...modNames(a.mods), usageName(a.usage, legend)].join(' + ');
     case 'raw': return MEDIA.find((m) => m[2].join() === a.code.join())?.[0] ?? 'Egyedi kód';
     case 'off': return 'Kikapcsolva';
+    case 'smart': return SMART[a.do][0] + (RISKY.includes(a.do) && a.value ? `: ${a.value.slice(0, 60)}` : '');
     case 'macro': return macros.find((m) => m.id === a.macro)?.name ?? 'Törölt makró';
     default: return '';
   }
@@ -86,6 +88,7 @@ export function shortAction(a, macros, legend) {
     case 'key': return a.mods ? modNames(a.mods).map((n) => n[0]).join('') + '+' + usageLabel(a.usage, legend) : usageLabel(a.usage, legend) || 'Szóköz';
     case 'raw': return MEDIA.find((m) => m[2].join() === a.code.join())?.[1] ?? '?';
     case 'off': return '✕';
+    case 'smart': return SMART[a.do][1];
     case 'macro': return macros.find((m) => m.id === a.macro)?.name.slice(0, 7) ?? '!';
     default: return '';
   }

@@ -1,0 +1,36 @@
+# Elkészíti a telepítőt, majd valódi Windowson telepíti, elindítja és eltávolítja.
+name: Windows
+on:
+  push:
+    paths: ['desktop/**', 'src/**', 'tests/windows.mjs', 'package*.json', 'build.mjs', '.github/workflows/windows.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: sudo apt-get update -q && sudo apt-get install -y nsis gcc-mingw-w64-x86-64
+      - run: npm ci
+      - run: npm test
+      - run: npm run installer
+      - uses: actions/upload-artifact@v4
+        with: { name: telepito, path: dist/*.exe, compression-level: 0 }
+  windows:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --no-save --ignore-scripts playwright-core esbuild
+      - uses: actions/download-artifact@v4
+        with: { name: telepito, path: dist }
+      - run: node tests/windows.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: kepek, path: dist/*.png }

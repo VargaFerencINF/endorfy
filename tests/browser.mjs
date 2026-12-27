@@ -51,6 +51,21 @@ await shot('4-elo');
 await click('Saját képlet'); await page.getByLabel('Képlet').fill('hibas('); await page.locator('#formula-error').filter({ hasText: /./ }).waitFor();
 await page.getByLabel('Képlet').fill('[255, 0, x * 255]'); await wait(() => dev.live?.[(125 - 43) * 3] === 255); await shot('5-keplet');
 
+for (const n of ['Óceán', 'Lávalámpa', 'Mátrix', 'Tűzijáték', 'Pásztázó', 'Szívverés', 'Diszkó', 'Futó felirat', 'Felhevülés', 'Kereszt', 'Szikrák', 'Hanglüktetés', 'Lepj meg', 'Tábortűz']) { await click(n); await page.waitForTimeout(90); }
+await click('Futó felirat'); await page.waitForTimeout(4200); await shot('10-felirat');
+await click('Utánfény'); await page.locator('h1').click(); await page.keyboard.press('KeyQ');
+await page.waitForFunction((l) => Math.max(...dev.live.subarray(l * 3, l * 3 + 3)) > 120, led);
+await click('Neonváros'); await page.getByLabel('Leütésre', { exact: true }).selectOption('rings'); await page.getByLabel('F-sor').selectOption('hour'); await page.getByLabel('Számsor').selectOption('minute');
+await page.waitForTimeout(100); await shot('11-retegek', { fullPage: true });
+await click('Extrák'); await page.getByLabel('Hang minden leütésre').check(); for (const n of ['Kattogós', 'Írógép', 'Buborék', 'Fakocka', 'Lézer', 'Mély kopogás']) await click(n);
+await page.getByLabel('Hang minden leütésre').uncheck();
+await click('Időzítő'); await click('Indítás'); await page.locator('#timer-left').filter({ hasText: /^(25:00|24:5)/ }).waitFor(); await click('Leállítás');
+await click('Játékok'); await click('Kígyó'); await page.waitForTimeout(900); await page.keyboard.press('ArrowDown'); await page.waitForTimeout(300);
+await page.waitForFunction(() => [22, 43, 64, 85].some((r) => Array.from({ length: 10 }, (_, i) => dev.live[(125 - r - i) * 3]).includes(190))); await shot('12-kigyo');
+await page.keyboard.press('Escape'); await click('Statisztika'); await page.getByLabel('Leütések számolása').check(); await page.locator('h1').click();
+for (const k of 'szervusz') await page.keyboard.press(`Key${k.toUpperCase()}`);
+await click('Automatika'); await click('Extrák'); await page.getByText('Összesen 8 leütés').waitFor(); await shot('13-statisztika');
+await click('Automatika'); await page.getByLabel('Program neve').fill('Csgo'); await click('Hozzáadás'); await page.getByText('csgo.exe').first().waitFor(); await shot('14-automatika');
 await click('Makrók'); await page.waitForTimeout(150); assert.ok(await dev(() => dev.live), 'az élő fény a többi fülön is fut');
 await click('Új makró'); await page.locator('dialog input').fill('Köszönés'); await click('Létrehozás');
 await click('Felvétel indítása'); await page.keyboard.down('Shift'); await page.keyboard.press('KeyA'); await click('Felvétel leállítása'); await page.keyboard.up('Shift');
@@ -62,7 +77,7 @@ await page.locator('.key[data-id="63"]').click(); await click('Billentyű vagy k
 await page.locator('.key[data-id="15"]').click(); await click('Makró'); await page.getByLabel('Ismétlés, amíg nyomva tartom').check();
 await page.getByRole('button', { name: 'Tekerő megnyomása' }).click(); await click('Média és rendszer');
 await shot('7-kiosztas');
-await click('Feltöltés a billentyűzetre'); await wait(() => dev.keymap[63 * 3 + 2] === 0x29);
+await click('Feltöltés a billentyűzetre'); await wait(() => dev.keymap[63 * 3 + 2] === 0x29 && dev.keymap[104 * 3 + 1] === 0xcd && !dev.writable);
 assert.deepEqual(await dev(() => [15, 104].map((p) => [...dev.keymap.subarray(p * 3, p * 3 + 3)])), [[0x70, 0, 1], [0x30, 0xcd, 0]]);
 assert.deepEqual(await dev(() => [...dev.macros.subarray(0, 2), dev.macros[4]]), [0xaa, 0x55, 1]);
 

@@ -5,6 +5,9 @@ import { encodeAction, textToEvents, releaseHeld, PRODUCTS } from '../src/keys.j
 import { MODELS, FACTORY_CODES } from '../src/models.js';
 import { cleanProfile, newProfile } from '../src/store.js';
 import { LIVE_EFFECTS, HARDWARE_MODES, palette, ramp, compileFormula } from '../src/effects.js';
+import { assignSlots, slotCode, slotKeys, isNight, SLOT_COUNT } from '../src/extras.js';
+import { startGame } from '../src/games.js';
+import { MOODS } from '../src/effects.js';
 import { FakeDevice } from './fake.js';
 
 const open = async (o) => { const d = new FakeDevice(o); const k = new Keyboard(d, { timeout: 100 }); await k.open(); return [k, d]; };
@@ -97,10 +100,55 @@ test('import: hibás és veszélyes adat kiszűrve', () => {
 });
 test('minden effekt érvényes színt ad', () => {
   const l = newProfile('').live, pal = palette(l.stops), set = { ...l, pal, ramp: ramp(l.stops), count: 3, code: compileFormula(l.code, pal) };
-  const input = { hits: [{ x: 0.5, v: 0.1, at: 0, tone: 0.3 }], bands: new Array(16).fill(0.5), screen: null, now: 1 };
+  const input = { last: new Map([[40, 0.5]]), heat: new Map([[40, 0.7]]), hits: [{ x: 0.5, v: 0.1, at: 0, tone: 0.3 }], bands: new Array(16).fill(0.5), screen: null, now: 1 };
   for (const t of [0, 0.37, 5.1, 912.4]) for (const x of [0, 0.5, 1]) for (const y of [0, 1]) {
-    const k = { id: 40, x, y, v: y * 0.3, aspect: 0.3 };
+    const k = { id: 40, fromBottom: 2, x, y, v: y * 0.3, aspect: 0.3 };
     for (const [n, fx] of Object.entries(LIVE_EFFECTS)) { const c = fx.fn(k, t, set, input); assert.ok(c.length === 3 && c.every((v) => Number.isFinite(v) && v >= -0.01 && v <= 256), `${n} ${c}`); }
     for (const random of [true, false]) for (const m of HARDWARE_MODES) { const c = m.preview(k, t, { color: [255, 10, 0], random, sign: 1 }); assert.ok(c.every((v) => Number.isFinite(v) && v >= -0.01 && v <= 256), m.name); }
   }
 });
+
+test('okos billentyűk jelzése: egyedi, állandó, és a túl sok hibát ad', () => {
+  const smart = { type: 'smart', do: 'next' }, prof = (...ids) => ({ keymap: Object.fromEntries(ids.map((i) => [i, smart])) });
+  const first = assignSlots([prof(5, 6), prof(6, 7)], {}, 'f13');
+  assert.deepEqual(first, { 5: 0, 6: 1, 7: 2 });
+  assert.deepEqual(assignSlots([prof(6, 9)], first, 'f13'), { 6: 1, 9: 0 });
+  assert.throws(() => assignSlots([prof(...Array.from({ length: 37 }, (_, i) => i))], {}, 'f13'));
+  assert.deepEqual([slotCode(0, 'f13'), slotKeys(0, 'f13')], [[0x20, 0, 0x68], 'F13']);
+  assert.deepEqual([slotCode(25, 'f13'), slotKeys(25, 'f13')], [[0x20, 5, 0x69], 'Control+Alt+F14']);
+  assert.deepEqual([slotCode(12, 'combo'), slotKeys(12, 'combo')], [[0x20, 7, 0x1e], 'Control+Alt+Shift+1']);
+  assert.equal(slotKeys(21, 'combo'), 'Control+Alt+Shift+0');
+  for (const sig of ['f13', 'combo']) assert.equal(new Set(Array.from({ length: SLOT_COUNT[sig] }, (_, i) => slotKeys(i, sig))).size, SLOT_COUNT[sig]);
+});
+test('importált okos billentyű nem indíthat semmit engedély nélkül', () => {
+  const p = cleanProfile({ keymap: { 5: { type: 'smart', do: 'open', value: 'C:\\x.exe', trusted: true }, 6: { type: 'smart', do: 'format' } } });
+  assert.equal(p.keymap[5].trusted, false);
+  assert.equal(p.keymap[6], undefined);
+});
+test('éjszakai időszak éjfélen át', () => {
+  const n = { on: true, from: '22:00', to: '07:00' }, at = (h) => new Date(2026, 0, 1, h);
+  assert.deepEqual([21, 23, 3, 7].map((h) => isNight(n, at(h))), [false, true, true, false]);
+  assert.equal(isNight({ ...n, on: false }, at(23)), false);
+});
+test('kígyó: eszik, nő, és saját magába ütközve véget ér', () => {
+  const g = startGame('snake', () => 0); // az étel mindig az első szabad mezőn van
+  g.colors(0); g.press(96); g.colors(701); // fel, a felső sorba
+  g.press(64); for (let t = 1000; t < 3000; t += 100) g.colors(t);
+  assert.ok(g.score >= 1);
+  let t = 3000; for (const id of [114, 115, 96, 113, 114, 115, 96, 113]) { g.press(id); }
+  while (!g.over && t < 200000) { g.press([114, 115, 96, 113][Math.floor(t / 100) % 4]); g.colors(t += 100); }
+  assert.ok(g.over);
+});
+test('kapd el: találat pontot ér, három hiba a vége', () => {
+  const g = startGame('catch', () => 0);
+  g.colors(1000); g.press(22, 1100); assert.equal(g.score, 1);
+  for (let t = 1300; t < 9000; t += 50) g.colors(t);
+  assert.equal(g.over, true);
+});
+test('színmemória: jó sorrend továbbvisz, rossz véget vet', () => {
+  const g = startGame('memory', () => 0);
+  g.colors(1); g.press(22, 100); assert.equal(g.score, 0, 'bemutató alatt nem számít');
+  g.press(22, 5000); assert.equal(g.score, 1);
+  g.press(31, 20000); assert.equal(g.over, true);
+});
+test('minden hangulat létező effektet használ', () => { for (const [n, m] of MOODS) assert.ok(LIVE_EFFECTS[m.effect], n); });

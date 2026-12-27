@@ -52,6 +52,39 @@ const along = (k, angle) => {
   return (k.x - 0.5) * Math.cos(a) + (k.v - k.aspect / 2) * Math.sin(a);
 };
 
+// 5 pont magas betűk a futó felirathoz; minden betű soronként, szóközzel elválasztva.
+const FONT = Object.fromEntries(`A 010 101 111 101 101|B 110 101 110 101 110|C 011 100 100 100 011|D 110 101 101 101 110|E 111 100 110 100 111|F 111 100 110 100 100|G 011 100 101 101 011|H 101 101 111 101 101|I 111 010 010 010 111|J 001 001 001 101 010|K 101 101 110 101 101|L 100 100 100 100 111|M 10001 11011 10101 10001 10001|N 1001 1101 1011 1001 1001|O 010 101 101 101 010|P 110 101 110 100 100|Q 0110 1001 1001 1010 0101|R 110 101 110 101 101|S 011 100 010 001 110|T 111 010 010 010 010|U 101 101 101 101 111|V 101 101 101 101 010|W 10001 10001 10101 11011 10001|X 101 101 010 101 101|Y 101 101 010 010 010|Z 111 001 010 100 111|0 111 101 101 101 111|1 010 110 010 010 111|2 110 001 010 100 111|3 110 001 010 001 110|4 101 101 111 001 001|5 111 100 110 001 110|6 011 100 111 101 111|7 111 001 010 010 010|8 111 101 111 101 111|9 111 101 111 001 110|! 1 1 1 0 1|? 110 001 010 000 010|. 0 0 0 0 1|, 00 00 00 01 10|: 0 1 0 1 0|- 000 000 111 000 000|+ 000 010 111 010 000|♥ 01010 11111 11111 01110 00100`.split('|').map((g) => [g[0], g.slice(2).split(' ')]));
+let textCache = { text: null, rows: [] };
+function textPixel(text, k, t) {
+  if (textCache.text !== text) {
+    const rows = ['', '', '', '', ''];
+    for (const c of text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase()) {
+      const g = FONT[c] ?? ['00', '00', '00', '00', '00'];
+      rows.forEach((_, i) => { rows[i] += `${g[i]}0`; });
+    }
+    textCache = { text, rows };
+  }
+  const width = textCache.rows[0].length + 20, col = Math.floor((k.x * 20 + t * 5) % width) - 20 + 1;
+  const row = 4 - (k.fromBottom ?? 0); // a számsortól a legalsó sorig
+  return row >= 0 && col >= 0 && textCache.rows[row][col] === '1';
+}
+
+// Kész hangulatok: effekt, színek és finomhangolás egyben.
+export const MOODS = [
+  ['Északi éj', { effect: 'aurora', stops: ['#00ff9d', '#00b3ff', '#7a2bff'], speed: 0.8, scale: 1 }],
+  ['Naplemente', { effect: 'wave', stops: ['#ff2e63', '#ff8a00', '#ffd23f', '#7a1fa2'], speed: 0.4, scale: 0.7, angle: 90 }],
+  ['Mélytenger', { effect: 'ocean', stops: ['#020a3a', '#0061ff', '#3af0ff'], speed: 0.9, scale: 1 }],
+  ['Tábortűz', { effect: 'ember', stops: ['#3a0000', '#ff3d00', '#ffb300', '#fff0b0'], speed: 1.3, scale: 1 }],
+  ['Neonváros', { effect: 'plasma', stops: ['#ff00c8', '#00e5ff', '#3b00ff'], speed: 1.4, scale: 0.9 }],
+  ['Hacker', { effect: 'matrix', stops: ['#00ff41'], speed: 1.2, scale: 1 }],
+  ['Lávafolyam', { effect: 'lava', stops: ['#250000', '#ff2200', '#ffc400'], speed: 1.2, scale: 1.1 }],
+  ['Szilveszter', { effect: 'fireworks', stops: ['#ffd700', '#ff2d55', '#2bd9ff', '#7dff5c'], speed: 1, scale: 1.2 }],
+  ['Házibuli', { effect: 'disco', stops: ['#ff0055', '#ffee00', '#00ffcc', '#8800ff'], speed: 1, scale: 1 }],
+  ['Csillagos ég', { effect: 'stars', stops: ['#3355ff', '#ffffff', '#99ccff'], speed: 0.6, scale: 1.2 }],
+  ['Jégverés', { effect: 'rain', stops: ['#aef1ff', '#4aa8ff', '#ffffff'], speed: 2, scale: 1.4 }],
+  ['Őrjárat', { effect: 'scanner', stops: ['#ff0000'], speed: 1.2, scale: 1 }],
+];
+
 export const LIVE_EFFECTS = {
   aurora: { name: 'Sarki fény', hint: 'Lassan áramló színfoltok.', uses: ['speed', 'scale'],
     fn: (k, t, p) => {
@@ -84,7 +117,7 @@ export const LIVE_EFFECTS = {
       const run = t * 0.45 + hash(k.id) * 7, cycle = Math.floor(run);
       return hash(k.id, cycle) < 0.3 * p.scale ? mul(p.pal(hash(k.id, cycle + 5)), Math.sin(Math.PI * fract(run)) ** 2) : mul(p.pal(0), 0.03);
     } },
-  rings: { name: 'Gyűrűk', hint: 'Gyűrűk futnak szét. Ha ebben az ablakban gépelsz, minden leütés is indít egyet.', uses: ['speed', 'scale'],
+  rings: { name: 'Gyűrűk', hint: 'Gyűrűk futnak szét. Minden leütés is indít egyet.', uses: ['speed', 'scale'], reactive: true,
     fn: (k, t, p, input) => {
       let c = mul(p.pal(0), 0.05);
       const hit = (x, v, age, tone) => {
@@ -92,11 +125,91 @@ export const LIVE_EFFECTS = {
         const w = 0.07 * p.scale;
         if (d < w && age < 2.2) c = add(c, mul(p.pal(tone), (1 - d / w) * (1 - age / 2.2)));
       };
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < 3 && !p.quiet; i++) {
         const run = t * 0.4 + i / 3, n = Math.floor(run);
         hit(hash(n, i), hash(n, i + 9) * k.aspect, fract(run) * 2.5, hash(n, i + 4));
       }
       for (const h of input.hits) hit(h.x, h.v, (input.now - h.at) * p.speed, h.tone);
+      return c;
+    } },
+  ocean: { name: 'Óceán', hint: 'Hullámzó víztükör, a felszín fölött sötét.', uses: ['speed', 'scale'],
+    fn: (k, t, p) => {
+      const top = 0.35 + 0.22 * Math.sin(k.x * 5 * p.scale + t * 1.1) + 0.12 * Math.sin(k.x * 11 * p.scale - t * 0.8), d = k.y - top;
+      return d < -0.12 ? mul(p.ramp(0), 0.06) : mul(p.ramp(clamp(1 - d * 1.4)), 0.35 + 0.65 * clamp(1 - Math.abs(d) * 1.6));
+    } },
+  lava: { name: 'Lávalámpa', hint: 'Lassan úszó, összeolvadó buborékok.', uses: ['speed', 'scale'],
+    fn: (k, t, p) => {
+      let f = 0;
+      for (let i = 0; i < 6; i++) {
+        const x = 0.5 + 0.48 * Math.sin(t * (0.11 + i * 0.03) + i * 2.1), v = k.aspect * (0.5 + 0.55 * Math.sin(t * (0.17 + i * 0.025) + i * 4.7));
+        f += (0.0075 * p.scale) / ((k.x - x) ** 2 + (k.v - v) ** 2 + 0.002);
+      }
+      return mul(p.ramp(clamp(f * 0.45 - 0.2)), 0.1 + 0.9 * clamp(f * 0.8 - 0.3));
+    } },
+  matrix: { name: 'Mátrix', hint: 'Lefelé futó kódsorok, világos fejjel.', uses: ['speed', 'scale'],
+    fn: (k, t, p) => {
+      const c = Math.floor(k.x * 22 * p.scale), run = t * (0.3 + hash(c, 2) * 0.6) + hash(c) * 9, d = fract(run) * 1.9 - k.y;
+      if (d < 0 || d > 0.9) return mul(p.pal(0), 0.03);
+      return d < 0.17 ? mix(p.pal(0), [255, 255, 255], 0.7) : mul(p.pal(0), (1 - d / 0.9) * (0.55 + 0.45 * hash(k.id, Math.floor(t * 8))));
+    } },
+  fireworks: { name: 'Tűzijáték', hint: 'Rakéták szállnak fel, és szétrobbannak.', uses: ['speed', 'scale'],
+    fn: (k, t, p) => {
+      let c = [0, 0, 0];
+      for (let i = 0; i < 4; i++) {
+        const run = t * 0.55 + i * 0.27, n = Math.floor(run), age = fract(run), x = 0.1 + 0.8 * hash(n, i), y = 0.15 + 0.35 * hash(n, i + 8);
+        if (age < 0.3) {
+          const h = 1 - (age / 0.3) * (1 - y);
+          if (Math.abs(k.x - x) < 0.03 && Math.abs(k.y - h) < 0.13) c = add(c, [255, 220, 170]);
+        } else {
+          const a = (age - 0.3) / 0.7, d = Math.hypot(k.x - x, k.v - y * k.aspect), edge = a ** 0.6 * 0.26 * p.scale;
+          if (d < edge + 0.03) c = add(c, mul(p.pal(hash(n, i + 5)), (1 - a) ** 1.5 * (0.35 + 0.65 * clamp(1 - Math.abs(d - edge) / 0.07)) * (0.7 + 0.3 * hash(k.id, Math.floor(t * 14)))));
+        }
+      }
+      return c;
+    } },
+  scanner: { name: 'Pásztázó', hint: 'Ide-oda futó fénysáv, hosszú csóvával.', uses: ['speed', 'scale'],
+    fn: (k, t, p) => {
+      const phase = fract(t * 0.35), forth = phase < 0.5, x = forth ? phase * 2 : 2 - phase * 2, d = forth ? x - k.x : k.x - x;
+      return mul(p.pal(k.x), d < -0.03 ? 0.02 : clamp(1 - Math.max(0, d) / (0.35 * p.scale)) ** 2);
+    } },
+  heart: { name: 'Szívverés', hint: 'Dupla dobbanás a billentyűzet közepéből.', uses: ['speed'],
+    fn: (k, t, p) => {
+      const q = fract(t * 0.9), beat = Math.exp(-((q - 0.12) ** 2) / 0.003) + 0.7 * Math.exp(-((q - 0.36) ** 2) / 0.005);
+      const d = Math.hypot((k.x - 0.5) * 0.7, k.v - k.aspect / 2);
+      return mul(p.ramp(clamp(d * 2.4)), 0.05 + 0.95 * clamp(beat * (1.25 - d * 2.2)));
+    } },
+  disco: { name: 'Diszkó', hint: 'Ütemre váltakozó színes kockák.', uses: ['speed', 'scale'],
+    fn: (k, t, p) => {
+      const n = Math.floor(t * 2), a = fract(t * 2), cell = (m) => hash(Math.floor(k.x * 9 / p.scale) + m * 3, Math.floor(k.y * 3) + m * 7);
+      return mul(p.pal(cell(n)), 0.25 + 0.75 * (1 - a * 0.6) * (cell(n + 40) > 0.35 ? 1 : 0.15));
+    } },
+  text: { name: 'Futó felirat', hint: 'A szöveged végigfut a billentyűzeten.', uses: ['speed'],
+    fn: (k, t, p) => (textPixel(p.text, k, t) ? p.ramp(k.x) : mul(p.ramp(1 - k.x), 0.03)) },
+  trail: { name: 'Utánfény', hint: 'A leütött billentyű felizzik, majd lassan elhalványul.', uses: ['speed'], reactive: true,
+    fn: (k, t, p, input) => {
+      const at = input.last.get(k.id), age = at === undefined ? 9 : (input.now - at) * p.speed;
+      return age < 1.6 ? mul(p.ramp(age / 1.6), (1 - age / 1.6) ** 1.3) : mul(p.pal(0.5), 0.03);
+    } },
+  heat: { name: 'Felhevülés', hint: 'Minél többet gépelsz egy környéken, annál forróbb lesz.', uses: ['scale'], reactive: true,
+    fn: (k, t, p, input) => { const h = clamp((input.heat.get(k.id) ?? 0) * p.scale); return mul(p.ramp(h), 0.05 + 0.95 * h); } },
+  cross: { name: 'Kereszt', hint: 'A leütés sorában és oszlopában fut szét a fény.', uses: ['speed', 'scale'], reactive: true,
+    fn: (k, t, p, input) => {
+      let c = mul(p.pal(0), 0.03);
+      for (const h of input.hits) {
+        const age = (input.now - h.at) * p.speed, dx = Math.abs(k.x - h.x), dv = Math.abs(k.v - h.v);
+        if (age > 1.2) continue;
+        const near = dv < 0.02 ? dx : dx < 0.022 ? dv : 9;
+        if (near < age * 1.1) c = add(c, mul(p.pal(h.tone), (1 - age / 1.2) * clamp(1 - near / (0.6 * p.scale))));
+      }
+      return c;
+    } },
+  sparks: { name: 'Szikrák', hint: 'Minden leütésből szikrák pattannak a szomszédos billentyűkre.', uses: ['speed', 'scale'], reactive: true,
+    fn: (k, t, p, input) => {
+      let c = mul(p.pal(0), 0.03);
+      for (const h of input.hits) {
+        const age = (input.now - h.at) * p.speed, d = Math.hypot(k.x - h.x, k.v - h.v), seed = hash(k.id, h.tone * 99);
+        if (age < 1 && d < 0.17 * p.scale && (d < 0.02 || seed < 0.5)) c = add(c, mul(p.pal(h.tone + seed * 0.2), (1 - age) * clamp(1 - Math.abs(age * 0.3 - d) / 0.12)));
+      }
       return c;
     } },
   audio: { name: 'Hangsáv', hint: 'A hang mélyebb részei balra, a magasak jobbra ugranak.', uses: ['scale'], needs: 'audio',
@@ -111,6 +224,11 @@ export const LIVE_EFFECTS = {
       if (!s) return [0, 0, 0];
       const i = (Math.min(s.h - 1, Math.floor(k.y * s.h)) * s.w + Math.min(s.w - 1, Math.floor(k.x * s.w))) * 4;
       return [s.data[i], s.data[i + 1], s.data[i + 2]];
+    } },
+  beat: { name: 'Hanglüktetés', hint: 'A basszus a középről indulva az egész billentyűzetet megmozgatja.', uses: ['scale'], needs: 'audio',
+    fn: (k, t, p, input) => {
+      const b = input.bands, bass = clamp((b[0] + b[1] + b[2]) / 3 * p.scale), high = clamp((b[9] + b[10] + b[11]) / 3 * p.scale), d = Math.abs(k.x - 0.5) * 2;
+      return add(mul(p.ramp(d), clamp((bass * 1.5 - d) * 2.5)), mul([255, 255, 255], hash(k.id, Math.floor(input.now * 12)) < high * 0.35 ? high : 0));
     } },
   code: { name: 'Saját képlet', hint: 'Írd meg a saját effektedet egyetlen kifejezéssel.', uses: ['speed'],
     fn: (k, t, p) => p.code?.(k, t) ?? [0, 0, 0] },

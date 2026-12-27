@@ -78,6 +78,12 @@ input[type="color"]::-webkit-color-swatch { border: 2px solid var(--ink); border
 .swatch[aria-pressed="true"] { border-color: var(--ink); }
 .strip { width: 132px; height: 26px; border-radius: 5px; border: 2px solid transparent; cursor: pointer; padding: 0; }
 .strip[aria-pressed="true"] { border-color: var(--ink); }
+.big { font-size: 64px; line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; }
+.dot { display: inline-block; width: 22px; height: 12px; border-radius: 3px; margin-right: 9px; }
+.bars { display: flex; align-items: flex-end; gap: 8px; height: 120px; color: var(--ink-soft); font-size: 14px; }
+.bars div { width: 24px; text-align: center; }
+.bars i { display: block; background: var(--lamp); border-radius: 3px 3px 0 0; }
+input[type="time"] { background: var(--mat-deep); border: 1px solid #6d6479; border-radius: 6px; padding: 7px 10px; }
 .code { font-family: ui-monospace, Consolas, monospace; font-size: 15px; }
 .error { color: var(--bad); }
 .setting { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 24px; align-items: center; width: 100%; padding: 14px 0; border-top: 1px solid #463f50; }
@@ -102,3 +108,6 @@ dialog form { display: grid; gap: 16px; }
   .field { grid-template-columns: 92px minmax(0, 1fr) 44px; width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .cap { transition: none; } }
+
+/* Magas ablakban a billentyűzet görgetéskor is látszik. */
+@media (min-height: 860px) and (min-width: 761px) { .stage { position: sticky; top: 0; z-index: 3; background: var(--mat); padding-bottom: 14px; } .hint:empty { display: none; } }
