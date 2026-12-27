@@ -33,6 +33,6 @@ A `src/lights/effects.js` fájlban a `LIVE_EFFECTS` egy új eleme. Minden effekt
 
 1. Írd át a verziót a `package.json` fájlban, és futtasd a `npm install` parancsot.
 2. Vegyél fel egy bejegyzést a `CHANGELOG.md` elejére.
-3. A GitHubon a **Releases**, **Draft a new release** alatt hozz létre egy kiadást új, a verzióval egyező címkével, például `v2.1.0`. Egy feltöltött címke is elég.
+3. Töltsd fel az alapértelmezett ágra.
 
-A többi automatikus: a `release.yml` elkészíti a telepítőt, kipróbálja Windowson, és csak siker esetén teszi mellé a fájlokat és a leírást.
+A többi automatikus: a `release.yml` észreveszi az új verziót, elkészíti a telepítőt, kipróbálja Windowson, és csak siker esetén teszi közzé a kiadást az exével együtt.
