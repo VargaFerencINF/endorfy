@@ -120,7 +120,15 @@ export class GamingMouse {
     memory.setFactory(p, this.info.buttons);
     return p;
   }
+  // Egyszerre egy művelet: mentés, visszaállítás vagy fényküldés közben a többi vár a sorára
+  exclusive(job) {
+    const run = (this.ops ?? Promise.resolve()).then(job);
+    this.ops = run.catch(() => {});
+    return run;
+  }
+  // Bezárás előtt megvárja a futó írást, különben félbemaradna a memória
   async close() {
+    await Promise.race([this.ops, new Promise((done) => setTimeout(done, 5000))]);
     this.device.removeEventListener('inputreport', this.onReport);
     if (this.device.opened) await this.device.close();
   }
@@ -178,7 +186,8 @@ export class GamingMouse {
     throw last;
   }
   // Az egész profilt írja, visszaolvasással ellenőrzi, majd életbe lépteti.
-  async saveProfile(profile) {
+  saveProfile(profile) { return this.exclusive(() => { if (this.stopped) throw new MouseError('Az egér visszaállítása folyik.'); return this.#save(profile); }); }
+  async #save(profile) {
     if (!this.info) throw new MouseError('Ennek az egérnek a memóriáját nem ismerem.');
     if (!memory.usable(profile, this.info.buttons)) throw new MouseError('Maradjon legalább egy bal és egy jobb kattintás a gombokon, különben nem tudnád használni az egeret.');
     const old = this.used ? this.profile.slice() : null;
@@ -197,27 +206,33 @@ export class GamingMouse {
     await this.reload();
   }
   // A G HUB után szoftveres módban maradt egeret visszaadja a saját memóriájának. Nem ír semmit.
-  async wake() {
+  wake() { return this.exclusive(() => this.#wake()); }
+  async #wake() {
     if (!this.info || this.onboard || this.damaged) return;
     await this.call('memory', 1, [ONBOARD]); await this.reload();
   }
   // Vészhelyzetre: gyári gombok, DPI és fény, minden korábbi állapotból
-  async factoryReset() {
-    await this.releaseLights().catch(() => {});
+  factoryReset() { return this.exclusive(() => this.#reset()); }
+  async #reset() {
+    await this.#release().catch(() => {});
     if (!this.info) { if (this.index.memory) await this.call('memory', 1, [ONBOARD]); return; }
     const p = await this.#factoryProfile(null); memory.setFactory(p, this.info.buttons);
     this.used = false; this.onboard = false; // a tartalomjegyzéket és a módot is biztosan újraírja
-    await this.saveProfile(p);
+    await this.#save(p);
   }
-  async currentDpi() { return be(await this.call('dpi', 2, [0]), 1); }
+  currentDpi() { return this.exclusive(async () => be(await this.call('dpi', 2, [0]), 1)); }
   setDpiLevel(i) { return this.call('memory', 12, [i]); }
 
   /* ---------- Fény ---------- */
   async takeLights() { if (this.index.effects) await this.call('effects', 5, [1, 3, 7]); this.owned = true; this.lastZones = null; }
-  async releaseLights() { this.owned = false; if (this.index.effects) await this.call('effects', 5, [1, 0, 0]); }
-  async setEffect(light) { if (!this.owned) await this.takeLights(); await this.call('effects', 1, effectParams(light)); }
+  releaseLights() { return this.exclusive(() => this.#release()); }
+  async #release() { this.owned = false; if (this.index.effects) await this.call('effects', 5, [1, 0, 0]); }
+  // stopped: visszaállítás után már nem veszi át újra a fényt
+  setEffect(light) { return this.exclusive(() => (this.stopped ? undefined : this.#effect(light))); }
+  setZones(colors) { return this.exclusive(() => (this.stopped ? undefined : this.#zones(colors))); }
+  async #effect(light) { if (!this.owned) await this.takeLights(); await this.call('effects', 1, effectParams(light)); }
   // Három zóna: bal, közép, jobb
-  async setZones(colors) {
+  async #zones(colors) {
     if (!this.owned) await this.takeLights();
     if (this.index.zones) {
       await this.call('zones', 1, [...colors.flatMap((c, i) => [i + 1, ...c]), 0xff]);

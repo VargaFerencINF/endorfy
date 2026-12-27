@@ -37,8 +37,11 @@ function cpuLoad() {
 // Nem rejtőzik: tényleg abbahagyja, amit egy csalásvédelem félreérthetne.
 let safe = null, safeSet = { mode: 'auto', apps: [] }, wanted = {}, running = false, cleaned = false;
 function checkSafe() {
-  let next = null;
-  try { const names = win32 ? win32.processes() : []; running = names.some((n) => n.toLowerCase() === 'worldoftanks.exe'); next = safeSet.mode === 'always' ? 'mindig' : games.protectedGame(names, safeSet.apps); } catch (e) { console.error(e); }
+  let names = [];
+  try { names = win32 ? win32.processes() : []; } catch (e) { console.error(e); }
+  // Üres lista sosem valódi: ha a lekérdezés nem sikerült, marad az előző állapot
+  if (names.length) running = names.some((n) => n.toLowerCase() === 'worldoftanks.exe');
+  const next = safeSet.mode === 'always' ? 'mindig' : names.length ? games.protectedGame(names, safeSet.apps) : win32 && safe !== 'mindig' ? safe : null;
   if (next === safe) return;
   safe = next;
   watch(wanted);
@@ -79,9 +82,10 @@ function createWindow(hidden) {
   win.removeMenu();
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
-  win.webContents.on('render-process-gone', () => { if (!quitting) win.reload(); });
+  win.webContents.on('render-process-gone', () => { every('audio', false); win32?.audio.stop(); if (quitting) app.exit(0); else win.reload(); });
   win.once('ready-to-show', () => { if (!hidden) win.show(); });
-  win.on('close', (e) => { if (!quitting && prefs.keepRunning && tray) { e.preventDefault(); win.hide(); } });
+  // Az ablak sosem szűnik meg magától: előbb a felület befejezi az írást, és visszaadja a fényeket
+  win.on('close', (e) => { e.preventDefault(); if (!quitting) { if (prefs.keepRunning && tray) win.hide(); else app.quit(); } });
   win.on('closed', () => app.quit());
   win.loadFile(path.join(__dirname, 'kopogo.html'));
 }
@@ -89,26 +93,28 @@ function createWindow(hidden) {
 // Ctrl+Alt+Shift+K: gyári állapotba teszi az eszközöket, és kilép. Akkor is kilép, ha a felület nem válaszol.
 const PANIC = 'Control+Alt+Shift+K';
 let panicking = false;
-function panic() {
-  if (panicking) return;
+function panicStart() {
+  if (panicking) return false;
   panicking = quitting = true;
   globalShortcut.unregisterAll();
-  setTimeout(() => app.exit(0), 20000);
-  send('panic');
+  setTimeout(() => app.exit(0), 40000);
+  return true;
 }
+function panic() { if (panicStart()) send('panic'); }
+ipcMain.on('panic-start', panicStart);
 // A felület jelzi, ha végzett; ez indításkori (--reset) és gombos visszaállításnál is kiléptet
 ipcMain.on('quit-ready', () => app.exit(0));
 app.on('second-instance', (_, args) => { if (args.includes('--reset')) panic(); else if (win) show(); });
 app.on('window-all-closed', () => app.quit());
 // Kilépéskor a felület még visszaadja a fényeket a billentyűzetnek.
 app.on('before-quit', (e) => {
-  if (quitting) return;
-  quitting = true;
-  globalShortcut.unregisterAll();
   if (!win || win.isDestroyed()) return;
   e.preventDefault();
+  if (quitting) return; // már folyamatban van, a felület kiléptet
+  quitting = true;
+  globalShortcut.unregisterAll();
   const finish = () => app.exit(0);
-  setTimeout(finish, 1500);
+  setTimeout(finish, 15000);
   send('quit');
 });
 
@@ -136,7 +142,7 @@ app.whenReady().then(() => {
   } catch (e) { tray = null; console.error('Nincs tálcaikon:', e); }
   globalShortcut.register(PANIC, panic);
   createWindow((process.argv.includes('--hidden') || process.argv.includes('--reset')) && !!tray);
-  if (process.argv.includes('--reset')) setTimeout(() => app.exit(0), 30000);
+  if (process.argv.includes('--reset')) setTimeout(() => app.exit(0), 45000);
 });
 
 /* ---------- Kérések a felülettől ---------- */
@@ -166,6 +172,8 @@ handle('games', (set) => {
   safeSet = { mode: set?.safe === 'always' ? 'always' : 'auto', apps: (Array.isArray(set?.apps) ? set.apps : []).map((a) => String(a).toLowerCase()).slice(0, 50) };
   every('safe', !!win32, 2500, checkSafe);
   checkSafe();
+  // A korábbi verzió ritkábban kért jelzést a CS2-től: a beállítófájlt indításkor frissíti
+  if (win32 && !cleaned && set?.cs2) games.steamPath().then((p) => games.setCs2(games.cs2Folder(p), games.readToken(path.join(app.getPath('userData'), 'cs2-kulcs.txt')), true)).catch((e) => console.error('CS2:', e.message));
   if (win32 && !cleaned) { cleaned = true; cleanWot(); }
   every('wot', !!win32 && !!set?.wot, 2500, () => send('game', { game: 'wot', data: { running } }));
   for (const [game, open] of Object.entries({ cs2: (failed) => games.listenCs2(games.readToken(path.join(app.getPath('userData'), 'cs2-kulcs.txt')), (m) => send('game', m), failed), wrc: (failed) => games.listenWrc((m) => send('game', m), failed) })) {
@@ -188,7 +196,7 @@ handle('game-setup', async ({ game, on }) => {
   if (game === 'cs2') games.setCs2(games.cs2Folder(await games.steamPath()), games.readToken(path.join(app.getPath('userData'), 'cs2-kulcs.txt')), !!on);
   else if (game === 'wrc') games.setWrc(app.getPath('documents'), !!on);
 });
-handle('type', (text) => { if (safe) throw new Error('Védett játék fut, ezért most nem írok be szöveget.'); if (!win32) throw new Error('Szöveget csak Windowson tud beírni.'); return win32.typeText(String(text).slice(0, 5000)); });
+handle('type', (text) => { if (safe) throw new Error('Védett játék fut, ezért most nem írok be szöveget.'); if (!win32) throw new Error('Szöveget csak Windowson tud beírni.'); return win32.typeText(String(text).slice(0, 5000), () => !!safe); });
 handle('pick-file', async () => (await dialog.showOpenDialog(win, { title: 'Mit indítson a billentyű?', properties: ['openFile', 'dontAddToRecent'], buttonLabel: 'Kiválasztás' })).filePaths[0] ?? null);
 // A hangkimenet figyelése: null leállítja, üres szöveg az alapértelmezett kimenet
 handle('audio', (id) => {
@@ -211,5 +219,5 @@ handle('prefs', (change) => {
     fs.writeFileSync(prefsFile(), JSON.stringify(prefs));
     if ('autostart' in change && process.platform === 'win32') app.setLoginItemSettings({ openAtLogin: prefs.autostart, args: ['--hidden'] });
   }
-  return { ...prefs, native: !!win32, reset: process.argv.includes('--reset'), broken: process.platform === 'win32' && !win32, version: app.getVersion() };
+  return { ...prefs, native: !!win32, reset: process.argv.includes('--reset'), panicKey: panicking || globalShortcut.isRegistered(PANIC), broken: process.platform === 'win32' && !win32, version: app.getVersion() };
 });

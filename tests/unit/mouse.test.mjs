@@ -79,3 +79,17 @@ test('G HUB után szoftveres módban hagyott egér írás nélkül magához tér
 test('a DPI gomb jelzését akkor is észreveszi, ha épp nem vár választ', async () => {
   const [m, d] = await open(); let got = null; m.onLevel = (i) => { got = i; }; d.pressDpi(2); await new Promise((r) => setTimeout(r, 5)); assert.equal(got, 2); assert.equal(await m.currentDpi(), 1600);
 });
+
+test('mentés és vészleállítás egyszerre: bárhol érje, a gombok a végén gyáriak és működnek', async () => {
+  await Promise.all(Array.from({ length: 60 }, async (_, i) => {
+    const [m, d] = await open(), p = m.profile.slice(); memory.setLevels(p, [600, 1200], 1, 0);
+    const a = m.saveProfile(p).catch(() => {}); await new Promise((r) => setTimeout(r, i)); m.stopped = true; await Promise.all([a, m.factoryReset()]);
+    assert.ok(d.clicks, String(i)); assert.equal(d.mode, 1); assert.deepEqual(memory.levels(m.profile), [400, 800, 1600, 3200]);
+    await m.setZones([[1, 1, 1], [1, 1, 1], [1, 1, 1]]); assert.equal(d.control, 0, 'nem veszi vissza a fényt');
+  }));
+});
+test('fényküldés és bezárás nem ékelődik az írásba', async () => {
+  const [m, d] = await open(), p = m.profile.slice(); memory.setLevels(p, [700], 0, 0); d.log = [];
+  const z = m.setZones([[9, 9, 9], [9, 9, 9], [9, 9, 9]]), w = m.saveProfile(p), z2 = m.setZones([[8, 8, 8], [8, 8, 8], [8, 8, 8]]); await m.close(); await Promise.all([z, w, z2]);
+  const log = d.log.map((x) => x.join('/')), from = log.indexOf('9/6'), to = log.lastIndexOf('9/8'); assert.ok(from > 0 && log.slice(from, to).every((x) => x.startsWith('9/'))); assert.equal(d.opened, false); assert.ok(d.clicks); assert.deepEqual(memory.levels(m.profile), [700]);
+});

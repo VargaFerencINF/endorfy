@@ -4,7 +4,7 @@ import { BOOM_LENGTH, MUZZLE, explosion, muzzleFlash, shell, tank } from './anim
 import { FIRE, cover } from './reactions.js';
 
 const F_ROW = Array.from({ length: 12 }, (_, i) => 1 + i), N_ROW = Array.from({ length: 10 }, (_, i) => 22 + i), LETTERS = Array.from({ length: 10 }, (_, i) => 43 + i), WASD = [44, 64, 65, 66], SPACE = 108;
-const BOMB_TIME = 40, STALE = { cs2: 25, wrc: 1.5, wot: 7 };
+const BOMB_TIME = 40, STALE = { cs2: 5, wrc: 1.5, wot: 7 };
 
 export function parseCs2(raw) {
   const p = raw?.player, s = p?.state;
@@ -16,25 +16,28 @@ export class GameLink {
   constructor() { this.reset(); }
   reset() { Object.assign(this, { game: null, state: null, at: -99, shots: [], booms: [], bombAt: 0, blast: -99, defused: -99, died: -99, road: 0, far: [], heard: null, heardAt: 0, engine: 0, bands: [] }); }
   update(game, data, now) {
+    // Egy tétlen vagy csak a hangjával jelen lévő játék nem veszi el a fényeket attól, amelyik épp megy
+    if (game !== this.game && this.active(now) && (game === 'wot' || (game === 'cs2' && !parseCs2(data)))) return;
     if (game !== this.game) { this.reset(); this.game = game; }
-    this.at = now;
-    if (game === 'wrc') { this.state = data; return; }
+    const before = this.at; this.at = now;
+    if (game === 'wrc') { if (now - before < 2) this.road += (now - before) * roadSpeed(this.state ?? data); this.state = data; return; }
     if (game === 'wot') { this.state = data.running ? data : null; return; }
     const next = parseCs2(data), old = this.state;
     this.state = next;
     if (!next) { this.bombAt = 0; return; }
     if (next.bomb === 'planted' && !this.bombAt) this.bombAt = now;
     if (next.bomb !== 'planted') this.bombAt = 0;
-    if (!old || old.id !== next.id) return;
+    if (!old) return;
     if (next.bomb === 'exploded' && old.bomb === 'planted') this.blast = now;
     if (next.bomb === 'defused' && old.bomb === 'planted') this.defused = now;
+    if (old.id !== next.id) return; // néző módban másik játékosra váltott
     if (old.health > 0 && next.health === 0) this.died = now;
     if (!next.own) return;
     if (next.gun === old.gun && next.clip !== null && next.clip < old.clip) this.shots = [...this.shots.slice(-5), { at: now, tone: (now * 7.3) % 1 }];
     if (next.kills > old.kills) this.booms = [...this.booms.slice(-2), { at: now, tone: (now * 3.7) % 1 }];
   }
   active(now) { return !!this.state && now - this.at < STALE[this.game]; }
-  colors(keys, now) { return this.game === 'wrc' ? wrcColors(this.state, keys, now) : this.game === 'wot' ? wotColors(this, keys, now) : this.#cs2(keys, now); }
+  colors(keys, now) { return this.game === 'wrc' ? wrcColors(this.state, keys, now, this.road + (now - this.at) * roadSpeed(this.state)) : this.game === 'wot' ? wotColors(this, keys, now) : this.#cs2(keys, now); }
   // World of Tanks: a játék hangjából dolgozik. Nagy dörrenésre a tank lő, kisebbre távolabb csapódik be valami.
   hear(music, now) {
     const dt = Math.min(0.2, Math.max(0, now - this.heardAt)); this.heardAt = now; this.bands = music.bands;
@@ -78,11 +81,12 @@ export class GameLink {
 function bar(out, ids, value, tone) {
   ids.filter((id) => out.has(id)).forEach((id, i, all) => { const fill = clamp(value * all.length - i); out.set(id, fill > 0 ? mul(tone(i / (all.length - 1)), 0.25 + 0.75 * fill) : [10, 10, 12]); });
 }
-function wrcColors(s, keys, now) {
+const roadSpeed = (s) => 0.2 + clamp(s.speed / 55) * 3;
+function wrcColors(s, keys, now, road) {
   const out = new Map(), has = new Set(keys.map((k) => k.id)), speed = clamp(s.speed / 55); // 55 m/s: közel 200 km/h
   const revs = clamp(s.shift > 0 ? s.shift : s.rpmMax > 0 ? (s.rpm / s.rpmMax - 0.5) * 2 : 0), shift = s.shift >= 0.97 && (now * 12) % 1 < 0.5;
   for (const k of keys) { // az út csíkjai a sebességgel futnak
-    const stripe = ((k.x * 3 + now * (0.2 + speed * 3)) % 1) < 0.22 && s.speed > 0.5;
+    const stripe = ((k.x * 3 + road) % 1) < 0.22 && s.speed > 0.5;
     out.set(k.id, stripe ? mul([90, 150, 255], 0.25 + 0.5 * speed) : mul([10, 30, 90], 0.25 + 0.35 * speed));
   }
   const row = has.has(F_ROW[0]) ? F_ROW : N_ROW;

@@ -196,7 +196,7 @@ function paintScreen(colors, now) {
 /* ---------- Ütemező: háttérben is fut, ezért külön szálból kapja az órajelet ---------- */
 let sending = false, lastSend = 0;
 // A játék fényei csak bekapcsolva és friss adatnál élnek; a bemutató ugyanezen az úton megy
-let demoAt = 0;
+let demoAt = 0, wasLinked = false, exeDraft = '';
 function gameLights(now) {
   if (demo) {
     const t = (now - demo.from) / 1000;
@@ -218,6 +218,8 @@ function mouseClick(button) {
 addEventListener('pointerdown', (e) => { if (!watching.click || safe) mouseClick(['left', '', 'right'][e.button] || null); }, true);
 async function tick() {
   const now = performance.now(), p = profile();
+  const linked = !demo && link.active(now / 1000); // ha elhallgat a játék, a kiírás is kövesse
+  if (linked !== wasLinked) { wasLinked = linked; if (view === 'games') render(); }
   readSource();
   let colors = computeColors(now), shown = null, override = true, scene = null;
   if (extras.game) {
@@ -397,6 +399,8 @@ async function dropDevice(message) {
 $('connect').onclick = guard(async () => {
   clearInterval(retryTimer);
   if (kb) {
+    for (let i = 0; busy && i < 80; i++) await new Promise((done) => setTimeout(done, 50));
+    if (!kb) return undefined;
     busy = true;
     try { if (liveOn) await kb.endLive(); } finally { busy = false; }
     return dropDevice();
@@ -625,7 +629,7 @@ const actionKind = (a) => (!a ? 'factory' : a.type === 'raw' ? 'media' : a.type)
 /* Játékok */
 const LINKED = {
   cs2: { name: 'Counter-Strike 2', text: 'A felső sor az életerőd, a számsor a tárad. Lövésre lövedék fut végig, ölésre robbanás jön, a bomba egyre gyorsabban villog, a vakítótól minden kifehéredik.', after: 'Ha fut a CS2, indítsd újra.' },
-  wrc: { name: 'EA SPORTS WRC', text: 'A felső sor a fordulatszám, és villog, amikor váltani kell. A számsor a fokozatot mutatja, a W a gázt, az S a féket, a szóköz a kéziféket. Az út csíkjai a sebességgel futnak.', after: 'Ha fut a WRC, indítsd újra.' },
+  wrc: { name: 'EA SPORTS WRC', text: 'A felső sor a fordulatszám, és villog, amikor váltani kell. A számsor a fokozatot mutatja (Thock Compacton a számsor a fordulat, fokozat nincs), a W a gázt, az S a féket, a szóköz a kéziféket. Az út csíkjai a sebességgel futnak.', after: 'Ha fut a WRC, indítsd újra.' },
   wot: { name: 'World of Tanks', text: 'Mod nélkül, a játék hangjából dolgozik: nagy dörrenésre a billentyűzeten álló tank lő, kisebbre távolabb csapódik be valami, a lánctalp a motorhangra gördül. A számsor a hangsávokat, a felső sor a hangerőt mutatja.', after: 'A fények maguktól indulnak a játékkal.', note: 'A játékba semmi nem kerül, és a játékból sem olvas semmit. Ezért az életerőt és a töltést nem tudja mutatni.' },
 };
 async function setGame(game, on) {
@@ -645,8 +649,8 @@ function setSafe(name) {
   render();
 }
 function gamesPanel() {
-  const g = state.games, exe = h('input', { type: 'text', 'aria-label': 'Játék programneve', placeholder: 'például jatek.exe', style: 'width:200px' });
-  const add = () => { let n = exe.value.trim().toLowerCase(); if (!n) return; if (!n.endsWith('.exe')) n += '.exe'; if (/[\\/:*?"<>|]/.test(n)) { toast('Csak a program nevét írd be, útvonal nélkül.', true); return; } g.apps = [...new Set([...g.apps, n])]; persist(); sendGames().catch(fail); render(); };
+  const g = state.games, exe = h('input', { type: 'text', 'aria-label': 'Játék programneve', placeholder: 'például jatek.exe', value: exeDraft, oninput: (e) => { exeDraft = e.target.value; }, style: 'width:200px' });
+  const add = () => { let n = exe.value.trim().toLowerCase(); if (!n) return; if (!n.endsWith('.exe')) n += '.exe'; if (/[\\/:*?"<>|]/.test(n)) { toast('Csak a program nevét írd be, útvonal nélkül.', true); return; } exeDraft = ''; g.apps = [...new Set([...g.apps, n])]; persist(); sendGames().catch(fail); render(); };
   const card = (id) => h('div', { class: 'card stack' }, h('h2', {}, LINKED[id].name), h('p', { class: 'soft' }, LINKED[id].text), LINKED[id].note && h('p', { class: 'soft' }, LINKED[id].note),
     h('div', { class: 'row' }, native() && h('button', { class: `cap${g[id] ? '' : ' strong'}`, 'aria-label': `${LINKED[id].name} ${g[id] ? 'kikapcsolása' : 'bekapcsolása'}`, onclick: guard(() => setGame(id, !g[id])) }, g[id] ? 'Kikapcsolás' : 'Bekapcsolás'),
       h('button', { class: 'cap', 'aria-label': `${LINKED[id].name} bemutató`, onclick: () => { link.reset(); demo = demo?.game === id ? null : { game: id, from: performance.now() }; } }, 'Bemutató')),
@@ -712,7 +716,7 @@ function macroAssign(a, p, put) {
 }
 function keysChanged() { refreshSlots(); persist(); render(); }
 function refreshSlots() {
-  try { state.slots = assignSlots(state.profiles, state.slots, state.signal, Object.keys(state.mouse.smart).map((i) => `m${i}`)); } catch (e) { fail(e); }
+  try { state.slots = assignSlots(state.profiles, state.slots, state.signal, Object.keys({ ...state.mouse.saved, ...state.mouse.smart }).map((i) => `m${i}`)); } catch (e) { fail(e); }
 }
 // A feltöltött állapot lenyomata: ebből tudja, hogy van-e mit feltölteni.
 const signature = (p) => JSON.stringify([p.keymap, Object.values(p.keymap).some((a) => a.type === 'macro') ? p.macros : 0, Object.entries(p.keymap).filter(([, a]) => a.type === 'smart').map(([id]) => slotCode(state.slots[id] ?? 0, state.signal))]);
@@ -823,7 +827,7 @@ function settingsPanel() {
           let raw; try { raw = JSON.parse(await f.files[0].text()); } catch { throw new Error('Ez a fájl nem olvasható profil.'); }
           const p = cleanProfile(raw); state.profiles.push(p); refreshSlots(); switchProfile(p.id); toast(`${p.name} betöltve`);
         }) }); f.click(); } }, 'Importálás')),
-        setting('Vészleállítás', desktop ? `Gyári állapotba teszi az egeret és a billentyűzetet, majd kilép. Bármikor, billentyűzetről is: ${PANIC_KEYS}` : 'Gyári állapotba teszi az egeret és a billentyűzetet.', h('button', { class: 'cap', onclick: async () => { if (await ask({ title: 'Visszaállítod a gyári állapotot?', text: 'Az egér gombjai, DPI-je, a billentyűzet kiosztása és fénye is gyári lesz. A profiljaid a programban megmaradnak.', ok: 'Visszaállítás' })) panic(); } }, 'Visszaállítás')),
+        setting('Vészleállítás', desktop ? `Gyári állapotba teszi az egeret és a billentyűzetet, majd kilép. ${prefs?.panicKey === false ? `A ${PANIC_KEYS} billentyűket most egy másik program foglalja, ezért csak innen, a tálcaikonról vagy a Start menüből indítható.` : `Bármikor, billentyűzetről is: ${PANIC_KEYS}`}` : 'Gyári állapotba teszi az egeret és a billentyűzetet.', h('button', { class: 'cap', onclick: async () => { if (await ask({ title: 'Visszaállítod a gyári állapotot?', text: 'Az egér gombjai, DPI-je, a billentyűzet kiosztása és fénye is gyári lesz. A profiljaid a programban megmaradnak.', ok: 'Visszaállítás' })) panic(); } }, 'Visszaállítás')),
         setting('Hibakeresési adatok', 'Ha valami nem működik, másold ki és küldd el Claude-nak. Leütést nem tartalmaz.', h('button', { class: 'cap', disabled: !kb, onclick: guard(async () => { await navigator.clipboard.writeText(diagnostics()); toast('Vágólapra másolva'); }) }, 'Másolás')))),
     releasesCard(),
   ];
@@ -939,7 +943,7 @@ function syncDesktop() {
   };
   if (JSON.stringify(next) !== JSON.stringify(watching)) { watching = next; desktop.watch(next); }
   desktop.tray({ profiles: state.profiles.map(({ id, name }) => ({ id, name })), current: state.current, dark });
-  const list = Object.entries(p.keymap).filter(([id, a]) => a.type === 'smart' && state.slots[id] !== undefined).map(([id]) => id).concat(Object.keys(state.mouse.smart).map((i) => `m${i}`)).filter((id) => state.slots[id] !== undefined).map((id) => ({ id, keys: slotKeys(state.slots[id], state.signal) }));
+  const list = Object.entries(p.keymap).filter(([id, a]) => a.type === 'smart' && state.slots[id] !== undefined).map(([id]) => id).concat(Object.keys(state.mouse.saved).map((i) => `m${i}`)).filter((id) => state.slots[id] !== undefined).map((id) => ({ id, keys: slotKeys(state.slots[id], state.signal) }));
   if (JSON.stringify(list) !== hotkeysKey) {
     hotkeysKey = JSON.stringify(list);
     desktop.hotkeys(list).then((failed) => { if (failed.length) toast(`Egy másik program már használja a jelét ennek: ${failed.map((id) => (id.startsWith('m') ? 'egérgomb' : factoryName(Number(id)))).join(', ')}. A Beállításokban válts jelzést.`, true); });
@@ -955,6 +959,7 @@ function setDark(v) { dark = v; render(); }
 async function startDesktop() {
   prefs = await desktop.prefs();
   if (prefs.broken) toast('A Windows-funkciók nem töltődtek be, ezért a leütésfigyelés és a programkövetés nem működik. Telepítsd újra a Kopogót.', true);
+  if (prefs.panicKey === false) toast(`A vészleállítás billentyűit (${PANIC_KEYS}) egy másik program foglalja.`, true);
   displays = await desktop.displays();
   if (displays.some((d) => d.id === state.display)) desktop.useDisplay(state.display); else state.display = null;
   desktop.onKeys(({ down, up }) => { down.forEach(keyDown); up.forEach(keyUp); });
@@ -964,6 +969,7 @@ async function startDesktop() {
   desktop.onGame?.(({ game, data, error, note }) => {
     if (note) { toast(note); return; }
     if (error) { linkError[game] = error; if (view === 'games') render(); return; }
+    if (linkError[game]) { delete linkError[game]; if (view === 'games') render(); }
     if (demo) return;
     const was = link.game === game && link.active(performance.now() / 1000);
     link.update(game, data, performance.now() / 1000);
@@ -972,7 +978,7 @@ async function startDesktop() {
     if (view === 'games' || game === 'wot') render(); // a render indítja a hang figyelését is
   });
   await sendGames();
-  desktop.onHotkey(guard((id) => extras.runSmart(id.startsWith('m') ? state.mouse.smart[id.slice(1)] : profile().keymap[id])));
+  desktop.onHotkey(guard((id) => extras.runSmart(id.startsWith('m') ? state.mouse.saved[id.slice(1)] : profile().keymap[id])));
   desktop.onTray((m) => { if (m.profile) switchProfile(m.profile); else setDark(m.dark); });
   desktop.onApp((name) => {
     if (name === 'kopogo.exe') return;
@@ -989,8 +995,10 @@ async function startDesktop() {
   });
   desktop.onPanic?.(panic);
   desktop.onQuit(async () => {
-    busy = true; persist();
-    await mouse.quit();
+    persist();
+    for (let i = 0; busy && i < 80; i++) await new Promise((done) => setTimeout(done, 50)); // előbb befejezi a mentést
+    busy = true;
+    await mouse.quit(); persist();
     try { if (kb) { if (liveOn) await kb.endLive(); await kb.close(); } } catch { /* a billentyűzet magától is visszaáll */ }
     desktop.quitReady();
   });
@@ -1010,13 +1018,13 @@ const PANIC_KEYS = 'Ctrl + Alt + Shift + K';
 let panicking = false;
 async function panic() {
   if (panicking) return;
-  panicking = true;
+  panicking = true; desktop?.panicStart?.();
   const problems = [];
   stopRecording(); extras.endGame(); stopSource();
   const rat = await mouse.emergency(); if (rat) problems.push(rat);
   try {
     if (!kb) { const d = await knownDevice(); if (d) await attach(d); }
-    for (let i = 0; (busy || sending) && i < 40; i++) await new Promise((done) => setTimeout(done, 50));
+    for (let i = 0; (busy || sending) && i < 160; i++) await new Promise((done) => setTimeout(done, 50));
     busy = true;
     if (kb) {
       const id = kb.device.productId, first = state.backups[id];

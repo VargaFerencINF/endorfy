@@ -47,11 +47,12 @@ function pollMouse() {
 const foregroundApp = () => api.frontName().toLowerCase() || null;
 const processes = () => api.processes().split('\n').filter(Boolean);
 
-async function typeText(text) {
+async function typeText(text, stop = () => false) {
   // Megvárja, amíg a kiváltó billentyű módosítói felengednek, különben Ctrl+betű lenne belőle.
   for (let i = 0; i < 40 && [0x10, 0x11, 0x12, 0x5b, 0x5c].some(api.isDown); i++) await new Promise((r) => setTimeout(r, 25));
   const clean = text.replace(/\r\n?/g, '\n');
   for (let i = 0; i < clean.length; i += 20) {
+    if (stop()) throw new Error('Védett játék indult, ezért abbahagytam a beírást.');
     if (!api.typeUnits(clean.slice(i, i + 20))) throw new Error('A Windows nem engedte beírni a szöveget ebbe az ablakba.');
     await new Promise((r) => setTimeout(r, 8));
   }

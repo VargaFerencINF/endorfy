@@ -94,7 +94,9 @@ export class Keyboard {
     await this.refreshConfig();
   }
 
+  // Előbb befejezi a futó írást: félbehagyva a billentyűzet írás módban maradna
   async close() {
+    await Promise.race([this.queue, new Promise((done) => setTimeout(done, 5000))]);
     this.device.removeEventListener('inputreport', this.onReport);
     if (this.device.opened) await this.device.close();
   }

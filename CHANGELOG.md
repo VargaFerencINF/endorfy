@@ -1,5 +1,19 @@
 # Változások
 
+## 2.6.2 (2026-12-27)
+
+Alapos hibakeresés után javítva:
+
+- **Egér**: egyszerre csak egy művelet nyúlhat a memóriájához. Mentés közbeni vészleállítás, kilépés, leválasztás vagy két egyidejű csatlakozás már nem rontja el a gombokat.
+- Ha mentés után kihúzod az egeret, vagy leáll a gép, mielőtt megerősítenéd, a következő csatlakozáskor magától visszaáll a működő beállítás.
+- **Billentyűzet**: kilépéskor és leválasztáskor előbb befejezi a mentést.
+- A vészleállítást nem lehet félbeszakítani az ablak bezárásával. Szól, ha a billentyűit más program foglalja.
+- Az ablak bezárásakor akkor is visszaadja a fényeket, ha ki van kapcsolva a háttérben futás.
+- Az egér okos gombjai az Elvetés és a visszaállítás után is egyeznek azzal, ami az egéren van.
+- A védett mód akkor sem kapcsol ki, ha a Windows egyszer nem adja vissza a futó programok listáját.
+- Egy tétlen játék nem veszi el a fényeket attól, amelyikkel játszol.
+- WRC: az út csíkjai hosszú futás után is egyenletesen mennek. CS2: a fények kilépés után 5 másodpercen belül kialszanak, és ékezetes Steam-mappával is megtalálja a játékot.
+
 ## 2.6.1 (2026-12-27)
 
 - **A World of Tanks mod teljesen kikerült.** A program induláskor azt is törli, amit a 2.6.0 a játékba tett.

@@ -52,7 +52,8 @@ function listenUdp(game, port, read, send, failed) {
 /* ---------- Beállítás a játékokban ---------- */
 const steamPath = () => new Promise((done) => {
   if (process.platform !== 'win32') { done(null); return; }
-  execFile('reg', ['query', 'HKCU\\Software\\Valve\\Steam', '/v', 'SteamPath'], { windowsHide: true }, (e, out) => done(e ? null : out.match(/SteamPath\s+REG_SZ\s+(.+)/)?.[1].trim() ?? null));
+  // UTF-8 kódlappal, különben az ékezetes mappanév elromlik
+  execFile('cmd', ['/d', '/s', '/c', 'chcp 65001>nul & reg query HKCU\\Software\\Valve\\Steam /v SteamPath'], { windowsHide: true, windowsVerbatimArguments: true }, (e, out) => done(e ? null : out.match(/SteamPath\s+REG_SZ\s+(.+)/)?.[1].trim() ?? null));
 });
 function steamLibraries(steam) {
   if (!steam) return [];
@@ -69,7 +70,7 @@ const cs2File = (token) => `"Kopogo"
   "timeout" "5.0"
   "buffer" "0.05"
   "throttle" "0.05"
-  "heartbeat" "10.0"
+  "heartbeat" "2.0"
   "auth" { "token" "${token}" }
   "data" { "provider" "1" "map" "1" "round" "1" "player_id" "1" "player_state" "1" "player_weapons" "1" }
 }

@@ -49,7 +49,7 @@ test('CS2 fényei: életerő, tár, lövés, vakító, bomba', () => {
   l.update('cs2', s(50, 29), 2); assert.equal(l.shots.length, 1); l.update('cs2', s(50, 30), 3); assert.equal(l.shots.length, 1, 'az újratöltés nem lövés');
   l.update('cs2', s(50, 30, { flashed: 255 }), 4); assert.ok([...l.colors(board, 4).values()].every((c) => c.every((v) => v > 250)));
   l.update('cs2', s(50, 30, {}, 'planted'), 5); assert.equal(l.bombAt, 5); l.update('cs2', s(50, 30, {}, 'exploded'), 45); assert.ok(bright(l.colors(board, 45.03)) > 200);
-  assert.ok(l.active(50)); assert.ok(!l.active(80)); l.update('cs2', { player: { activity: 'menu', state: {} } }, 81); assert.ok(!l.active(81));
+  assert.ok(l.active(49)); assert.ok(!l.active(51)); l.update('cs2', { player: { activity: 'menu', state: {} } }, 81); assert.ok(!l.active(81));
 });
 test('a bemutatók végig érvényes, látható színt adnak', () => {
   for (const g of ['cs2', 'wrc', 'wot']) { const l = new GameLink(); for (let t = 0; t < DEMO_LENGTH; t += 0.1) { l.update(g, demoState(g, t), t); assert.ok(l.active(t)); for (const c of l.colors(board, t).values()) assert.ok(c.length === 3 && c.every((v) => v >= 0 && v <= 255.01), `${g} ${t} ${c}`); } }
@@ -76,4 +76,17 @@ test('WoT hangból: a nagy dörrenés lövés, a kisebb távoli becsapódás, cs
   l.hear(m(6, 0.9), 1); assert.equal(l.shots.length, 1); l.hear(m(7, 0.2), 2); assert.equal(l.far.length, 1); l.hear(m(7, 0.2), 2.1); assert.equal(l.far.length, 1);
   assert.ok(l.road > 0); assert.ok(l.active(5)); assert.ok(!l.active(8)); l.update('wot', { running: false }, 9); assert.ok(!l.active(9));
   for (let t = 0; t < DEMO_LENGTH; t += 0.05) { l.update('wot', demoState('wot', t), t + 20); l.hear(demoSound(t), t + 20); for (const c of l.colors(board, t + 20).values()) assert.ok(c.every((v) => v >= 0 && v <= 255.01)); }
+});
+
+test('tétlen játék nem veszi el a fényeket attól, amelyik megy; valódi játék igen', () => {
+  const l = new GameLink(), cs = demoState('cs2', 2); l.update('cs2', cs, 0); l.update('wot', { running: false }, 1); l.update('wot', { running: true }, 1.5); assert.equal(l.game, 'cs2'); assert.ok(l.active(2));
+  l.update('wrc', demoState('wrc', 2), 2); assert.equal(l.game, 'wrc'); l.update('cs2', { player: { activity: 'menu', state: {} } }, 2.1); assert.equal(l.game, 'wrc'); l.update('wot', { running: true }, 9); assert.equal(l.game, 'wot');
+});
+test('WRC: az út csíkjai órák múlva is egyenletesen futnak', () => {
+  const l = new GameLink(), start = 7200; let before = null, top = 0;
+  for (let i = 0; i < 300; i++) { const t = start + i / 30; l.update('wrc', { shift: 0, rpm: 0, rpmMax: 0, speed: 10 + i * 0.1, throttle: 0, brake: 0, handbrake: 0, gear: 1 }, t); if (before !== null) top = Math.max(top, l.road - before); before = l.road; }
+  assert.ok(top > 0 && top * 30 < 3.5, String(top * 30));
+});
+test('CS2: a bomba akkor is robban, ha közben másik játékost nézel', () => {
+  const l = new GameLink(), a = demoState('cs2', 6), b = structuredClone(a); b.player.steamid = '2'; b.round.bomb = 'exploded'; l.update('cs2', a, 1); l.update('cs2', b, 2); assert.equal(l.blast, 2);
 });

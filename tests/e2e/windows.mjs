@@ -83,7 +83,7 @@ const clip = execFileSync('powershell', ['-NoProfile', '-Command', '[Console]::O
 console.log('Jegyzettömb:', clip.trim());
 assert.match(clip, /Őrült írógép/, 'az okos billentyű beírta a szöveget');
 // Játékfények: utánzott Steam- és WRC-mappa, a játékok helyett a teszt küldi az adatot
-const steam = mkdtempSync(path.join(os.tmpdir(), 'steam-')), cfg = path.join(steam, 'steamapps', 'common', 'Counter-Strike Global Offensive', 'game', 'csgo', 'cfg');
+const steam = mkdtempSync(path.join(os.tmpdir(), 'játék őű-')), cfg = path.join(steam, 'steamapps', 'common', 'Counter-Strike Global Offensive', 'game', 'csgo', 'cfg');
 mkdirSync(cfg, { recursive: true });
 execFileSync('reg', ['add', 'HKCU\\Software\\Valve\\Steam', '/v', 'SteamPath', '/t', 'REG_SZ', '/d', steam.replaceAll('\\', '/'), '/f']);
 const wrc = path.join(execFileSync('powershell', ['-NoProfile', '-Command', "[Environment]::GetFolderPath('MyDocuments')"], { encoding: 'utf8' }).trim(), 'My Games', 'WRC', 'telemetry');
