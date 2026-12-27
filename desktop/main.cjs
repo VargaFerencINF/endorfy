@@ -209,7 +209,7 @@ handle('audio', (id) => {
 });
 // A Logitech G HUB jelenléte, és bezárása a felhasználó kérésére
 const HUB = ['lghub.exe', 'lghub_agent.exe', 'lghub_system_tray.exe'];
-handle('hub-running', () => new Promise((done) => { if (process.platform !== 'win32') done(false); else execFile('tasklist', ['/FO', 'CSV', '/NH'], { windowsHide: true, maxBuffer: 1 << 22 }, (e, out) => done(!e && HUB.some((n) => out.toLowerCase().includes(`"${n}"`)))); }));
+handle('hub-running', () => !!win32 && win32.processes().some((n) => HUB.includes(n.toLowerCase())));
 handle('hub-close', () => new Promise((done) => { if (process.platform !== 'win32') done(); else execFile('taskkill', ['/F', ...HUB.flatMap((n) => ['/IM', n])], { windowsHide: true }, () => done()); }));
 handle('outputs', () => win32?.audio.outputs() ?? []);
 handle('displays', () => screen.getAllDisplays().map((d, i) => ({ id: d.id, name: `${i + 1}. képernyő (${d.size.width}×${d.size.height})`, primary: d.id === screen.getPrimaryDisplay().id })));

@@ -18,7 +18,7 @@ export function createMouse(app) {
   const { state, persist, render, input } = app;
   let ms = null, busy = false, sending = false, tried = false, off = false, warned = false, draft = null, dpi = 0, picked = null, shownEffect = '', last = '', repeat = 0, lastAt = 0;
   // closing: épp zárja az eszközt; stopping: vészleállítás; attaching, saving: a futó művelet; confirming: a visszaszámláló ablak
-  let closing = false, stopping = false, attaching = null, saving = null, confirming = null;
+  let failing = 0, closing = false, stopping = false, attaching = null, saving = null, confirming = null;
   const clone = (o) => structuredClone(o);
   const holder = document.getElementById('mouse');
   holder.innerHTML = SVG;
@@ -40,22 +40,22 @@ export function createMouse(app) {
   }
   async function join(device) {
     hub = await hubRuns();
-    if (hub || stopping || off) return;
+    if (hub || stopping || off) { render(); return; }
     const next = new GamingMouse(device);
     try {
       await next.open();
-      await next.wake();
+      const healed = await next.heal();
       // Egy meg nem erősített mentés után húzták ki, vagy közben bezárult a program: visszaáll az előző
       const undo = state.mouse.unconfirmed;
       if (undo?.pid === device.productId && next.info && undo.profile.length === next.info.size) {
         await next.saveProfile(Uint8Array.from(undo.profile));
         state.mouse.saved = undo.saved; toast('Visszaállt az egér előző, működő beállítása.');
-      }
+      } else if (healed.includes('memória')) { state.mouse.saved = {}; toast('Az egér memóriája hibás volt. Megjavítottam, már magától is működik.'); } else if (healed.includes('gombok')) toast('Visszakapcsoltam az egér gombjait, már a G HUB nélkül is kattint.');
       state.mouse.unconfirmed = null; confirming?.close();
       next.onLevel = (i) => { const list = ms?.info ? memory.levels(ms.profile) : []; if (list[i]) changed(list[i], i, list.length); };
       dpi = next.index.dpi ? await next.currentDpi() : 0;
       ms = next; tried = true; shownEffect = ''; last = '';
-      state.mouse.enabled = true; state.mouse.smart = clone(state.mouse.saved);
+      state.mouse.off = false; state.mouse.smart = clone(state.mouse.saved);
       if (ms.info) { draft = ms.profile.slice(); if (!ms.damaged) state.mouse.backup[device.productId] ??= [...ms.profile]; }
       persist();
     } catch (e) { await next.close().catch(() => {}); throw e; }
@@ -63,9 +63,6 @@ export function createMouse(app) {
   async function afterAttach() {
     if (stopping) return;
     app.refreshSlots(); render();
-    if (ms?.damaged) {
-      if (await app.ask({ title: 'Az egér gombkiosztása hibás', text: 'Emiatt nem működik a kattintás. Nyomd meg az Entert, és visszaállítom a gyári gombokat.', ok: 'Javítás' })) await fix();
-    }
   }
   async function fix() {
     if (!ms || busy) return;
@@ -73,9 +70,11 @@ export function createMouse(app) {
     try { await mine.factoryReset(); draft = mine.profile?.slice() ?? null; last = ''; shownEffect = ''; state.mouse.smart = {}; state.mouse.saved = {}; state.mouse.unconfirmed = null; if (mine.index.dpi) dpi = await mine.currentDpi(); toast('Az egér gyári gombokkal és DPI-vel működik.'); } catch (e) { app.fail(e); } finally { busy = false; }
     app.refreshSlots(); persist(); render();
   }
-  // Magától csak akkor veszi át az egeret, ha egyszer már te csatlakoztattad
+  // Magától csatlakozik, hacsak le nem választottad. Ha elindul a G HUB, elengedi az egeret; ha leáll, visszaveszi és rendbe teszi.
   async function auto() {
-    if (ms || busy || off || hub || !state.mouse.enabled || !navigator.hid) return;
+    if (busy || closing || stopping || saving || !navigator.hid) return;
+    if (ms) { if (await hubRuns() && ms && !busy && !saving) { hub = true; await drop('Elindult a Logitech G HUB, ezért elengedtem az egeret. Ha bezárod, magától visszaveszem.'); } return; }
+    if (off || state.mouse.off) return;
     try { const d = (await navigator.hid.getDevices()).find(matches); if (d) await attach(d); } catch (e) { if (!warned) { warned = true; app.fail(e); } }
   }
   async function connect() {
@@ -95,13 +94,13 @@ export function createMouse(app) {
   }
   async function disconnect() {
     if (busy || saving) { toast('Az egér még ment. Próbáld újra egy pillanat múlva.', true); return; }
-    off = true; state.mouse.enabled = false; persist();
+    off = true; state.mouse.off = true; persist();
     try { if (ms.owned && light().light !== 'hw') await ms.releaseLights(); } catch { /* magától is visszaáll */ }
     await drop();
   }
   navigator.hid?.addEventListener('disconnect', (e) => { if (ms?.device === e.device) drop('Az egér lecsatlakozott.'); });
   navigator.hid?.addEventListener('connect', () => setTimeout(auto, 500));
-  setInterval(auto, 5000);
+  setInterval(auto, 2500);
 
   /* ---------- DPI-váltás jelzése ---------- */
   let shown = null;
@@ -142,7 +141,10 @@ export function createMouse(app) {
     }
     if (!job) return;
     sending = true;
-    job().catch((e) => drop(`Megszakadt a kapcsolat az egérrel: ${e.message}`)).finally(() => { sending = false; });
+    job().then(() => { failing = 0; }).catch((e) => { // egy-egy kimaradt küldés nem szakadás
+      failing ||= now; console.warn('Egér:', e.message);
+      if (performance.now() - failing > 4000) { failing = 0; drop(`Megszakadt a kapcsolat az egérrel: ${e.message}`); }
+    }).finally(() => { sending = false; });
   }
   // Kilépéskor a meg nem erősített mentés visszaáll, a futó írás befejeződik
   async function quit() {
@@ -196,6 +198,7 @@ export function createMouse(app) {
   async function emergency() {
     stopping = true; off = true;
     await attaching?.catch(() => {});
+    if (await hubRuns()) await window.desktop.hubClose().catch(() => {}); // különben közben felülírná
     confirming?.close(); await saving?.catch(() => {}); // a félkész mentést megvárja, a visszaállást kihagyja
     let mine = ms;
     try {
@@ -205,7 +208,7 @@ export function createMouse(app) {
       await mine.factoryReset();
       return '';
     } catch (e) { return `Egér: ${e.message}`; } finally {
-      Object.assign(state.mouse, { enabled: false, smart: {}, saved: {}, unconfirmed: null });
+      Object.assign(state.mouse, { smart: {}, saved: {}, unconfirmed: null });
       await mine?.close().catch(() => {});
       ms = null; draft = null; busy = false; stopping = !!window.desktop; // a telepített program rögtön kilép
     }
@@ -290,17 +293,16 @@ export function createMouse(app) {
   function panel() {
     if (!navigator.hid) return [h('p', {}, 'Ez a böngésző nem éri el az egeret. Nyisd meg Chrome-ban vagy Edge-ben.')];
     syncSmart();
-    const intro = ms ? h('div', { class: 'row' }, h('p', {}, `${ms.device.productName || 'G102 LIGHTSYNC'} csatlakoztatva.`), h('button', { class: 'cap', onclick: disconnect }, 'Egér leválasztása'))
-      : hub ? h('div', { class: 'card stack' }, h('h2', {}, 'Fut a Logitech G HUB'), h('p', {}, 'A két program egyszerre nem kezelheti az egeret, mert összekeverik a gombjait. Előbb zárd be a G HUB-ot.'), h('div', { class: 'row' }, h('button', { class: 'cap strong', onclick: async () => { await window.desktop.hubClose().catch(app.fail); await new Promise((done) => setTimeout(done, 1500)); connect().catch(app.fail); } }, 'G HUB bezárása és csatlakozás'), h('button', { class: 'cap', onclick: () => { hub = false; render(); } }, 'Mégse')))
+    const intro = ms ? h('div', { class: 'row' }, h('p', {}, `${ms.device.productName || 'G102 LIGHTSYNC'} csatlakoztatva.`), h('button', { class: 'cap', onclick: async () => { if (await app.ask({ title: 'Megjavítod az egeret?', text: 'Gyári gombok és DPI kerül a memóriájába, így bármilyen program nélkül is működik.', ok: 'Javítás' })) await fix(); } }, 'Egér javítása'), h('button', { class: 'cap', onclick: disconnect }, 'Egér leválasztása'))
+      : hub ? h('div', { class: 'card stack' }, h('h2', {}, 'Fut a Logitech G HUB'), h('p', {}, 'A két program egyszerre nem kezelheti az egeret, mert összekeverik a gombjait. Zárd be a G HUB-ot, és magától átveszem.'), h('div', { class: 'row' }, h('button', { class: 'cap strong', onclick: async () => { await window.desktop.hubClose().catch(app.fail); await new Promise((done) => setTimeout(done, 1500)); connect().catch(app.fail); } }, 'G HUB bezárása és csatlakozás'), h('button', { class: 'cap', onclick: () => { hub = false; render(); } }, 'Mégse')))
       : h('div', { class: 'card stack' }, h('h2', {}, 'Logitech G102 / G203 LIGHTSYNC'), h('p', {}, 'Csatlakoztasd az egeret, és innen állíthatod a fényét, a DPI-t és a gombjait. A G HUB nem kell hozzá: zárd be, a tálcáról is, mert a kettő egymás beállításait írná felül.'), h('button', { class: 'cap strong', onclick: () => connect().catch(app.fail) }, 'Egér csatlakoztatása'));
     if (!ms) return [intro, h('div', { class: 'cols even' }, lightCard(), reactCard())];
     return [intro, h('div', { class: 'cols even' }, lightCard(), ms.info ? dpiCard() : h('div', { class: 'card stack' }, h('h2', {}, 'DPI és gombok'), h('p', {}, 'Ennek a változatnak a memóriáját nem ismerem, ezért nem írom. A fény működik. A hibakeresési adatokból be tudom tanítani.'))),
       h('div', { class: 'below' }, reactCard()), ms.info && h('div', { class: 'below' }, buttonsCard()),
       h('div', { class: 'pending' }, ms.info && h('button', { class: 'cap strong', disabled: !dirty(), onclick: () => save() }, 'Mentés az egérre'), ms.info && h('button', { class: 'cap', disabled: !dirty(), onclick: discard }, 'Elvetés'),
         h('span', {}, !ms.info ? '' : dirty() ? 'A módosítások még nincsenek az egéren.' : 'Az egér naprakész.'), ms.info && h('button', { class: 'quiet', onclick: async () => { if (await app.ask({ title: 'Visszaállítod az egér eredeti beállításait?', text: 'Az első csatlakozáskor talált DPI, gombok és fény kerül vissza.', ok: 'Visszaállítás' })) restore(); } }, 'Eredeti beállítások'),
-        ms.info && h('button', { class: 'quiet', onclick: fix }, 'Gyári gombok és DPI'),
         h('button', { class: 'quiet', onclick: () => navigator.clipboard.writeText(diagnostics()).then(() => toast('Vágólapra másolva'), app.fail) }, 'Hibakeresési adatok másolása'))];
   }
-  const diagnostics = () => JSON.stringify({ eger: ms.device.productName, pid: ms.device.productId.toString(16), funkciok: ms.index, memoria: ms.info, onboard: ms.onboard, serult: ms.damaged, szektor: ms.sector, dpi: ms.dpiRange, profil: ms.profile && [...ms.profile].map((v) => v.toString(16).padStart(2, '0')).join('') });
+  const diagnostics = () => JSON.stringify({ eger: ms.device.productName, pid: ms.device.productId.toString(16), funkciok: ms.index, memoria: ms.info, onboard: ms.onboard, hasznalt: ms.used, konyvtar: ms.directory && [...ms.directory.subarray(0, 32)].map((v) => v.toString(16).padStart(2, '0')).join(''), serult: ms.damaged, szektor: ms.sector, dpi: ms.dpiRange, profil: ms.profile && [...ms.profile].map((v) => v.toString(16).padStart(2, '0')).join('') });
   return { panel, dpiShow, tick, auto, quit, emergency, connected: () => !!ms, needsAudio: () => light().light === 'own' && light().effect === 'flash', tried: () => tried };
 }

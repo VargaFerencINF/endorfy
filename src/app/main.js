@@ -216,6 +216,7 @@ function mouseClick(button) {
   else clicks = [...clicks.slice(-5), { kind, at, tone: Math.random() }];
 }
 addEventListener('pointerdown', (e) => { if (!watching.click || safe) mouseClick(['left', '', 'right'][e.button] || null); }, true);
+let failingSince = 0, pace = 0, lastFrameAt = 0;
 async function tick() {
   const now = performance.now(), p = profile();
   const linked = !demo && link.active(now / 1000); // ha elhallgat a játék, a kiírás is kövesse
@@ -246,8 +247,8 @@ async function tick() {
   drawTiles(keys, now);
   mouse.tick(colors, keys, now, dark || (native() && !!state.auto.sleep && system.idle >= state.auto.sleep * 60), clicks);
   const wantLive = kb && !busy && (override || p.light === 'live' || p.light === 'paint');
-  if (sending || !kb || busy) return;
-  sending = true;
+  if (sending || !kb || busy || now - lastFrameAt < pace) return;
+  sending = true; lastFrameAt = now;
   try {
     if (wantLive) {
       const keepAlive = now - lastSend > 180;
@@ -258,8 +259,12 @@ async function tick() {
       liveOn = false;
       await kb.endLive();
     }
+    failingSince = 0; pace = Math.max(0, pace - 0.5);
   } catch (e) {
-    await dropDevice(`Megszakadt a kapcsolat: ${e.message}`);
+    // Egy-egy kimaradt képkocka nem szakadás: lassabban próbálja tovább, és csak tartós hibánál engedi el
+    failingSince ||= now; pace = Math.min(250, Math.max(50, pace * 2));
+    console.warn('Billentyűzet:', e.message);
+    if (performance.now() - failingSince > 4000) { failingSince = 0; await dropDevice(`Megszakadt a kapcsolat: ${e.message}`, true); }
   } finally { sending = false; }
 }
 const clock = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),33)'], { type: 'text/javascript' })));
@@ -368,6 +373,7 @@ async function attach(device) {
     await next.close().catch(() => {});
     throw e;
   } finally { busy = false; }
+  clearTimeout(lostNote); failingSince = 0;
   if (lostOnce) { lostOnce = false; toast('A billentyűzet újra csatlakozott.'); }
   buildBoard(); render(); setStatus();
   if (state.hwChanged) hwChanged();
@@ -385,15 +391,24 @@ function retryLater() {
   retryTimer = setInterval(async () => {
     if (kb) { clearInterval(retryTimer); return; }
     try { const d = await knownDevice(); if (d) await attach(d); } catch { /* még nem elérhető, később újra */ }
-  }, 4000);
+  }, 2000);
 }
-async function dropDevice(message) {
+// quiet: elakadásnál csak akkor szól, ha pár másodpercen belül nem jön vissza magától
+let lostNote = null, losses = [];
+async function dropDevice(message, quiet = false) {
   const old = kb;
   if (!old) return;
   kb = null; liveOn = false;
-  if (message) { lostOnce = true; retryLater(); }
+  if (message) retryLater();
   await old?.close().catch(() => {});
-  if (message) toast(message, true);
+  const at = Date.now(), tell = (text) => { lostOnce = true; toast(text, true); };
+  clearTimeout(lostNote);
+  if (message && !quiet) tell(message);
+  else if (message) {
+    losses = [...losses.filter((t) => at - t < 180000), at];
+    if (losses.length === 3) tell('A billentyűzet kapcsolata újra és újra megszakad. Lépj ki a gyári Endorfy programból, és próbáld másik USB-csatlakozóban.');
+    else lostNote = setTimeout(() => { if (!kb) tell(message); }, 6000);
+  }
   buildBoard(); render(); setStatus();
 }
 $('connect').onclick = guard(async () => {

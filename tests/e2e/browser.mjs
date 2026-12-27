@@ -96,8 +96,12 @@ await click('Beállítások'); await page.getByLabel('Windows billentyű zárol�
 await page.getByText('Megjelent a 99.0.0').click(); await page.getByText('Új: próba <img src=x>').waitFor(); assert.equal(await page.locator('.releases details').count(), 2);
 await shot('8-beallitasok', { fullPage: true });
 // Alvásból ébredés: a billentyűzet egyszer elakad, aztán magától visszajön
-await page.evaluate(() => { dev.collections = [{ usagePage: 0xff1c }]; navigator.hid.getDevices = async () => [dev]; const send = dev.sendReport; dev.sendReport = async () => { throw new Error('elaludt'); }; setTimeout(() => { dev.sendReport = send; }, 1500); });
-await page.getByText('Nincs billentyűzet, próbamód').waitFor(); await page.getByText('Thock csatlakoztatva').waitFor({ timeout: 12000 });
+await page.evaluate(() => { dev.collections = [{ usagePage: 0xff1c }]; navigator.hid.getDevices = async () => [dev]; window.realSend = dev.sendReport; window.notes = []; new MutationObserver(() => notes.push(document.getElementById('toast').textContent)).observe(document.getElementById('toast'), { childList: true, characterData: true, subtree: true });
+  let n = 0; dev.sendReport = function (...a) { if (++n % 5 === 0 || (n > 40 && n < 60)) throw new Error('Failed to write the report.'); return realSend.apply(dev, a); }; });
+// Gyakori, rövid küldési hibák: a kapcsolat megmarad, és nincs üzenet
+await page.waitForTimeout(3500); assert.deepEqual(await dev(() => notes), []); await page.getByText('Thock csatlakoztatva').waitFor(); assert.ok(await dev(() => dev.live || dev.opened));
+await page.evaluate(() => { dev.sendReport = async () => { throw new Error('elaludt'); }; setTimeout(() => { dev.sendReport = realSend; }, 6500); });
+await page.getByText('Nincs billentyűzet, próbamód').waitFor({ timeout: 9000 }); await page.getByText('Thock csatlakoztatva').waitFor({ timeout: 12000 });
 // Egér: közös fény, saját fény, DPI, gombok, mentés
 await click('Egér'); await click('Egér csatlakoztatása'); await page.getByText('Most: 800 DPI').waitFor(); assert.equal(await dev(() => rat.writes), 0);
 await wait(() => rat.shown && Object.values(rat.shown).flat().some((v) => v > 80)); await shot('16-eger');

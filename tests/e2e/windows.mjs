@@ -115,6 +115,12 @@ tankGame.kill(); await until('a játék után a fények visszaállnak', () => pa
 await click('World of Tanks kikapcsolása');
 await click('Counter-Strike 2 kikapcsolása'); await until('kikapcsoláskor eltűnik a beállítófájl', () => !existsSync(path.join(cfg, 'gamestate_integration_kopogo.cfg')));
 
+// A G HUB futását észreveszi
+assert.equal(await page.evaluate(() => desktop.hubRunning()), false);
+const hubExe = path.join(steam, 'lghub_agent.exe'); copyFileSync('C:\\Windows\\System32\\PING.EXE', hubExe); spawn(hubExe, ['-n', '60', '127.0.0.1'], { stdio: 'ignore' });
+await until('a G HUB futását észreveszi', () => page.evaluate(() => desktop.hubRunning()));
+await page.evaluate(() => desktop.hubClose()); await until('a G HUB-ot bezárja', async () => !(await page.evaluate(() => desktop.hubRunning())));
+
 // Kattintás másik programban, majd védett mód: egy csalásvédelem nevű folyamat alatt a figyelésnek meg kell állnia
 await page.evaluate(() => { window.clicks = 0; desktop.onClick(() => { window.clicks++; }); });
 const tap = () => execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -Namespace N -Name M -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);'; [N.M]::mouse_event(8,0,0,0,[UIntPtr]::Zero); Start-Sleep -m 80; [N.M]::mouse_event(16,0,0,0,[UIntPtr]::Zero)`]);

@@ -1,5 +1,12 @@
 # Változások
 
+## 2.7.0 (2026-12-27)
+
+- **Az egér G HUB nélkül is működik.** A G HUB a gombokat magán az egéren némítja el, és leálláskor úgy hagyja. A Kopogó ezt észreveszi, visszakapcsolja a gombokat, és az egeret a saját memóriájára állítja.
+- **Magától megjavítja a hibás memóriát**: ha az egér program nélkül nem kattintana, működő kiosztást ír bele, és ellenőrzi. Kattintani nem kell hozzá.
+- Ha elindul a G HUB, elengedi az egeret, ha leáll, pár másodpercen belül visszaveszi. Az Egér oldalon „Egér javítása” gomb is van.
+- **Javítva: a billentyűzet folyton lecsatlakozott és visszajött** („Failed to write the report”). Az elakadt csomagot újraküldi, szükség esetén lassít, és csak tartós hibánál engedi el a kapcsolatot.
+
 ## 2.6.2 (2026-12-27)
 
 Alapos hibakeresés után javítva:

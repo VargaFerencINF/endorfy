@@ -108,6 +108,14 @@ export class Keyboard {
     return run;
   }
 
+  // A Windows néha nem tud átadni egy csomagot. Minden csomag a saját helyére ír, ezért nyugodtan újraküldhető.
+  async #push(packet) {
+    for (const wait of [20, 60, 150, 0]) try { return await this.device.sendReport(REPORT_ID, packet); } catch (e) {
+      if (!wait || !this.device.opened) throw e;
+      await new Promise((done) => setTimeout(done, wait));
+    }
+    return undefined;
+  }
   async #query(cmd, offset, data, size) {
     const packet = buildPacket(cmd, offset, data, size);
     for (let attempt = 0; ; attempt++) {
@@ -117,7 +125,7 @@ export class Keyboard {
         this.waiting = { cmd, offset, done: resolve };
       });
       try {
-        await this.device.sendReport(REPORT_ID, packet);
+        await this.#push(packet);
         const b = await reply;
         if (b) {
           if (b[6] !== 0) throw new KeyboardError(`A billentyűzet elutasította a kérést (parancs ${cmd}, hiba ${b[6]}).`);
@@ -204,7 +212,7 @@ export class Keyboard {
         await this.#query(CMD.LIVE, at, part);
       }
       this.lastFrame = colors.slice();
-    });
+    }).catch((e) => { this.lastFrame = null; throw e; }); // hiba után a következő képkocka teljes
   }
 
   endLive() {

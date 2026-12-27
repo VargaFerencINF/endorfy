@@ -71,9 +71,19 @@ test('sérült gombkiosztást felismeri, és a gyári visszaállítás megjavít
     await m.factoryReset(); assert.ok(d.clicks); assert.equal(m.damaged, false); assert.deepEqual(memory.levels(m.profile), [400, 800, 1600, 3200]);
   }
 });
-test('G HUB után szoftveres módban hagyott egér írás nélkül magához tér', async () => {
-  const d = new FakeMouse({ hostMode: true }); d.hub = 'elengedett'; assert.equal(d.clicks, false);
-  const m = new GamingMouse(d, { timeout: 60 }); await m.open(); await m.wake(); assert.ok(d.clicks); assert.equal(d.writes, 0);
+test('G HUB után elnémított egér: visszakapcsolja a gombokat, a jó memóriához nem nyúl', async () => {
+  const d = new FakeMouse(); d.hubLeft(); assert.equal(d.clicks, false);
+  const m = new GamingMouse(d, { timeout: 60 }); await m.open(); assert.deepEqual(await m.heal(), ['gombok', 'mód']);
+  assert.ok(d.clicks); assert.equal(d.spying, false); assert.equal(d.mode, 1); assert.equal(d.writes, 0); assert.deepEqual(await m.heal(), []);
+});
+test('G HUB után hibás memória, hibás tartalomjegyzék vagy üres egér: működő kiosztást ír', async () => {
+  const seal = (b) => { const c = crc16(b, 253); b[253] = c >> 8; b[254] = c & 255; };
+  const spoils = { gombok: (d) => { const b = d.sectors.get(1); b.set([0xff, 0xff, 0xff, 0xff], 32); seal(b); }, elcsúszott: (d) => d.sectors.get(1).copyWithin(48, 32, 200), könyvtár: (d) => d.sectors.get(0).fill(0), tiltott: (d) => { const b = d.sectors.get(0); b[2] = 0; seal(b); }, dpi: (d) => { const b = d.sectors.get(1); b.fill(0, 3, 13); seal(b); }, üres: (d) => { d.sectors.get(0).fill(0xff); d.sectors.get(1).fill(0xff); } };
+  for (const [name, spoil] of Object.entries(spoils)) for (const hub of [true, false]) {
+    const d = new FakeMouse(); spoil(d); if (hub) d.hubLeft();
+    const m = new GamingMouse(d, { timeout: 60 }); await m.open(); assert.ok((await m.heal()).includes('memória'), name);
+    assert.ok(d.clicks, `${name}/${hub}`); assert.equal(d.mode, 1); assert.deepEqual(d.mapping, [1, 2, 3, 4, 5, 6]); assert.ok(memory.levels(m.profile).length);
+  }
 });
 
 test('a DPI gomb jelzését akkor is észreveszi, ha épp nem vár választ', async () => {
@@ -92,4 +102,10 @@ test('fényküldés és bezárás nem ékelődik az írásba', async () => {
   const [m, d] = await open(), p = m.profile.slice(); memory.setLevels(p, [700], 0, 0); d.log = [];
   const z = m.setZones([[9, 9, 9], [9, 9, 9], [9, 9, 9]]), w = m.saveProfile(p), z2 = m.setZones([[8, 8, 8], [8, 8, 8], [8, 8, 8]]); await m.close(); await Promise.all([z, w, z2]);
   const log = d.log.map((x) => x.join('/')), from = log.indexOf('9/6'), to = log.lastIndexOf('9/8'); assert.ok(from > 0 && log.slice(from, to).every((x) => x.startsWith('9/'))); assert.equal(d.opened, false); assert.ok(d.clicks); assert.deepEqual(memory.levels(m.profile), [700]);
+});
+
+test('elakadó USB-küldés: az egér fénye és mentése is végigmegy', async () => {
+  const [m, d] = await open(), send = d.sendReport; let n = 0; d.sendReport = function (...a) { if (++n % 23 === 0) throw new Error('Failed to write the report.'); return send.apply(d, a); };
+  for (let i = 0; i < 30; i++) await m.setZones([[i, 1, 1], [1, 1, 1], [1, 1, 1]]);
+  const p = m.profile.slice(); memory.setLevels(p, [900], 0, 0); await m.saveProfile(p); assert.ok(d.clicks); assert.deepEqual(memory.levels(m.profile), [900]);
 });

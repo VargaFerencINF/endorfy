@@ -221,3 +221,10 @@ test('hullámforma elemzése: a megfelelő hangmagasságnál van a csúcs', () =
   for (const hz of [100, 1000, 5000]) { const s = Float32Array.from({ length: 2048 }, (_, i) => 0.3 * Math.sin((2 * Math.PI * hz * i) / 48000)), out = spectrum(s, new Uint8Array(1024)), top = out.indexOf(Math.max(...out)); assert.ok(Math.abs(top * 48000 / 2048 - hz) <= 24, `${hz}: ${top}`); assert.ok(out[top] > 180); }
   assert.ok(spectrum(new Float32Array(2048), new Uint8Array(1024)).every((v) => v === 0));
 });
+
+test('elakadó USB-küldés: a billentyűzet minden ötödik hibánál is végigírja a kiosztást', async () => {
+  const d = new FakeDevice(), k = new Keyboard(d); await k.open(); const send = d.sendReport; let n = 0;
+  d.sendReport = function (...a) { if (++n % 5 === 0) throw new Error('Failed to write the report.'); return send.apply(d, a); };
+  await k.writeKeymap(new Map([[63, [0x20, 0, 0x29]]])); assert.equal(d.keymap[63 * 3 + 2], 0x29); assert.equal(d.writable, false);
+  await k.sendFrame(new Uint8Array(378).fill(9)); assert.ok(d.live.every((v) => v === 9));
+});
