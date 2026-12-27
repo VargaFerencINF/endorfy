@@ -1,0 +1,64 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import dgram from 'node:dgram';
+import games from '../../desktop/games.cjs';
+import { DEMO_LENGTH, GameLink, demoState } from '../../src/lights/gamelink.js';
+import { clickAlive, clickLight, clickMouse, dpiLight } from '../../src/lights/reactions.js';
+
+const board = Array.from({ length: 126 }, (_, id) => id).filter((id) => id % 21 < 18).map((id) => { const row = Math.floor(id / 21); return { id, x: (id % 21) / 17, y: row / 5, v: row * 0.055, aspect: 0.3, fromBottom: 5 - row, top: 5 }; });
+const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'kopogo-'));
+const bright = (m) => [...m.values()].reduce((a, c) => a + Math.max(...c), 0) / m.size;
+
+test('CS2: a beállítófájl a megfelelő Steam-könyvtárba kerül, és eltűnik kikapcsoláskor', () => {
+  const steam = temp(), other = temp(), cfg = path.join(other, 'steamapps/common/Counter-Strike Global Offensive/game/csgo/cfg');
+  fs.mkdirSync(cfg, { recursive: true }); fs.mkdirSync(path.join(steam, 'steamapps')); fs.writeFileSync(path.join(steam, 'steamapps/libraryfolders.vdf'), `"libraryfolders" { "0" { "path" "${steam}" } "1" { "path" "${other}" } }`);
+  assert.equal(games.cs2Folder(steam), cfg); games.setCs2(cfg, 'a'.repeat(32), true);
+  const f = path.join(cfg, 'gamestate_integration_kopogo.cfg'), text = fs.readFileSync(f, 'utf8'); assert.match(text, /"uri" "http:\/\/127\.0\.0\.1:38271"/); assert.match(text, /"player_state" "1"/);
+  games.setCs2(cfg, '', false); assert.ok(!fs.existsSync(f)); assert.throws(() => games.setCs2(null, '', true), /Nem találom/);
+});
+test('CS2: csak a jó kulccsal küldött adatot fogadja el', async () => {
+  const got = [], stop = games.listenCs2('titok', (m) => got.push(m), assert.fail), post = (b) => fetch(`http://127.0.0.1:${games.CS2_PORT}`, { method: 'POST', body: b }).then((r) => r.status);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(await post('{"auth":{"token":"rossz"}}'), 403); assert.equal(await post('nem json'), 403); assert.equal(await post('{"auth":{"token":"titok"},"player":{}}'), 200);
+  assert.deepEqual(got, [{ game: 'cs2', data: { player: {} } }]); stop();
+});
+test('WRC: a többi bejegyzés megmarad, ismételt be- és kikapcsolás után is; ismeretlen fájlt nem ír', () => {
+  const docs = temp(), dir = path.join(docs, 'My Games/WRC/telemetry'), file = path.join(dir, 'config.json'); assert.throws(() => games.setWrc(docs, true), /Indítsd el egyszer/); games.setWrc(docs, false);
+  fs.mkdirSync(dir, { recursive: true }); const first = { schema: 2, udp: { packets: [{ structure: 'wrc', packet: 'session_update', ip: '127.0.0.1', port: 20777, frequencyHz: -1, bEnabled: true }] }, lcd: { displays: [] } };
+  fs.writeFileSync(file, JSON.stringify(first)); games.setWrc(docs, true); games.setWrc(docs, true);
+  const now = JSON.parse(fs.readFileSync(file)); assert.equal(now.udp.packets.length, 2); assert.deepEqual(now.udp.packets[0], first.udp.packets[0]); assert.equal(now.udp.packets[1].bEnabled, true);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'udp/kopogo.json'))).packets[0].channels.length, 10);
+  games.setWrc(docs, false); assert.deepEqual(JSON.parse(fs.readFileSync(file)), first);
+  fs.writeFileSync(file, '{"mas":1}'); assert.throws(() => games.setWrc(docs, true), /nem a várt/); assert.equal(fs.readFileSync(file, 'utf8'), '{"mas":1}');
+});
+const wrcPacket = (v, gear) => { const b = Buffer.alloc(31); v.forEach((x, i) => b.writeFloatLE(x, i * 4)); b.set([gear, 0, 10], 28); return b; };
+test('WRC: a csomag értelmezése és fogadása', async () => {
+  const got = [], stop = games.listenWrc((m) => got.push(m), assert.fail), s = dgram.createSocket('udp4'); await new Promise((r) => setTimeout(r, 50));
+  s.send(Buffer.alloc(12), games.WRC_PORT, '127.0.0.1'); s.send(wrcPacket([0.5, 6000, 8000, 30, 1, 0, 0], 3), games.WRC_PORT, '127.0.0.1'); await new Promise((r) => setTimeout(r, 80)); stop(); s.close();
+  assert.deepEqual(got, [{ game: 'wrc', data: { shift: 0.5, rpm: 6000, rpmMax: 8000, speed: 30, throttle: 1, brake: 0, handbrake: 0, gear: 3 } }]);
+  assert.equal(games.readWrc(wrcPacket([0, 0, 0, 0, 0, 0, 0], 10)).gear, 'R'); assert.equal(games.readWrc(wrcPacket([NaN, 0, 0, 0, 0, 0, 0], 1)), null);
+});
+test('védett játékot felismer, a mindig futó programokat nem', () => {
+  assert.equal(games.protectedGame(['explorer.exe', 'WRC.exe']), 'wrc.exe'); assert.equal(games.protectedGame(['EAAntiCheat.GameService.exe']), 'eaanticheat.gameservice.exe'); assert.equal(games.protectedGame(['EasyAntiCheat_EOS.exe']), 'easyanticheat_eos.exe');
+  assert.equal(games.protectedGame(['explorer.exe', 'vgc.exe', 'steam.exe']), null); assert.equal(games.protectedGame(['Sajat.exe'], ['sajat.exe']), 'sajat.exe');
+});
+test('CS2 fényei: életerő, tár, lövés, vakító, bomba', () => {
+  const l = new GameLink(), s = (health, clip, more = {}, bomb) => ({ provider: { steamid: '1' }, round: { bomb }, player: { steamid: '1', team: 'CT', activity: 'playing', state: { health, flashed: 0, burning: 0, round_kills: 0, ...more }, weapons: { weapon_0: { name: 'ak', ammo_clip: clip, ammo_clip_max: 30, state: 'active' } } } });
+  const lit = (m, ids) => ids.filter((i) => Math.max(...m.get(i)) > 60).length, F = Array.from({ length: 12 }, (_, i) => i + 1);
+  l.update('cs2', s(100, 30), 0); assert.equal(lit(l.colors(board, 0), F), 12); l.update('cs2', s(50, 30), 1); assert.equal(lit(l.colors(board, 1), F), 6);
+  l.update('cs2', s(50, 29), 2); assert.equal(l.shots.length, 1); l.update('cs2', s(50, 30), 3); assert.equal(l.shots.length, 1, 'az újratöltés nem lövés');
+  l.update('cs2', s(50, 30, { flashed: 255 }), 4); assert.ok([...l.colors(board, 4).values()].every((c) => c.every((v) => v > 250)));
+  l.update('cs2', s(50, 30, {}, 'planted'), 5); assert.equal(l.bombAt, 5); l.update('cs2', s(50, 30, {}, 'exploded'), 45); assert.ok(bright(l.colors(board, 45.03)) > 200);
+  assert.ok(l.active(50)); assert.ok(!l.active(80)); l.update('cs2', { player: { activity: 'menu', state: {} } }, 81); assert.ok(!l.active(81));
+});
+test('a bemutatók végig érvényes, látható színt adnak', () => {
+  for (const g of ['cs2', 'wrc']) { const l = new GameLink(); for (let t = 0; t < DEMO_LENGTH; t += 0.1) { l.update(g, demoState(g, t), t); assert.ok(l.active(t)); for (const c of l.colors(board, t).values()) assert.ok(c.length === 3 && c.every((v) => v >= 0 && v <= 255.01), `${g} ${t} ${c}`); } }
+});
+test('kattintás: jobbról indul, végigfut, majd eltűnik; DPI-jelzés', () => {
+  for (const kind of ['shot', 'boom', 'wave']) {
+    const c = { kind, at: 0, tone: 0.5 }, side = (t, left) => Math.max(...board.filter((k) => (left ? k.x < 0.3 : k.x > 0.9)).map((k) => Math.max(...clickLight(k, c, t))));
+    assert.ok(side(0.1, false) > 60, kind); assert.ok(side(0.06, true) < 5, kind); assert.ok(!clickAlive(c, 3)); assert.ok(clickMouse([[0, 0, 0]], [c], 0.02)[0].some((v) => v > 120));
+  }
+  assert.ok(Math.max(...board.filter((k) => k.x < 0.2).map((k) => Math.max(...clickLight(k, { kind: 'shot', at: 0, tone: 0.5 }, 0.5)))) > 80);
+  const m = dpiLight(new Map(board.map((k) => [k.id, [200, 200, 200]])), [22, 23, 24, 25], { level: 1, count: 3 }); assert.deepEqual(m.get(23), [40, 130, 255]); assert.ok(Math.max(...m.get(24)) < 40); assert.ok(m.get(50)[0] < 40);
+});

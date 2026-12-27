@@ -1,5 +1,13 @@
 # Változások
 
+## 2.5.0 (2026-12-27)
+
+- **Kattintásra induló fények**: bal klikkre lövés, jobb klikkre robbanás indul az egérből, és végigfut a billentyűzeten. A csatás jelenetekben a kattintás is lő.
+- **Játékfények**: a Counter-Strike 2 életereje, tára, lövései és bombája, illetve az EA SPORTS WRC fordulatszáma, fokozata, gáza és féke a billentyűzeten. Mindkettő a játék hivatalos adatkapcsolatát használja. Bemutató is van hozzájuk.
+- **DPI-jelzés**: váltáskor az egér a fokozat színére vált, a számsor pedig mutatja, hányadik él.
+- **Védett mód**: csalásvédelemmel futó játék mellett a Kopogó magától abbahagyja a billentyűk és az egér figyelését, a szövegbeírást és a képernyő figyelését.
+- Az előtérben futó program nevét már a Windows listájából olvassa, a játék folyamatát nem nyitja meg.
+
 ## 2.4.2 (2026-12-27)
 
 - Javítva: a Start menüs „Kopogó visszaállítás” és a Beállítások visszaállító gombja után a program nem lépett ki.

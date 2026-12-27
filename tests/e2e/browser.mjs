@@ -23,7 +23,7 @@ assert.ok(await page.evaluate(() => isSecureContext));
 const shot = async (n, o) => { if (shots) await page.screenshot({ path: `${shots}/${n}.png`, ...o }); };
 const click = (name) => page.getByRole('button', { name, exact: true }).click();
 const dev = (fn) => page.evaluate(fn);
-const wait = (fn) => page.waitForFunction(fn, null, { timeout: 4000 });
+const wait = (fn, arg = null) => page.waitForFunction(fn, arg, { timeout: 4000 });
 
 await page.waitForTimeout(300); await shot('1-proba');
 await click('Csatlakozás');
@@ -109,7 +109,18 @@ await click('Mentés az egérre'); await click('Visszaállítás'); await page.g
 await page.getByRole('button', { name: /^Hátsó oldalgomb/ }).click().catch(() => {}); await page.getByLabel('2. fokozat DPI').fill('1230'); await page.getByLabel('2. fokozat DPI').press('Tab'); await click('4. fokozat törlése'); if (!await page.getByRole('button', { name: 'Billentyű vagy kombináció' }).isVisible()) await page.getByRole('button', { name: /^Hátsó oldalgomb/ }).click(); await click('Billentyű vagy kombináció');
 await click('Mentés az egérre'); await click('Igen, megtartom'); await page.getByText('Az egér naprakész.').waitFor();
 assert.deepEqual(await dev(() => [...rat.sectors.get(1).subarray(3, 11), ...rat.sectors.get(1).subarray(44, 48)]), [0x90, 1, 0xe2, 4, 0x40, 6, 0, 0, 0x80, 2, 1, 6]);
-await click('Együtt a billentyűzettel'); await click('Fények'); await click('Élő effekt'); await click('Robbanás'); await page.waitForTimeout(2600); await click('Lejátszás hanggal'); await wait(() => rat.shown[2].every((v) => v > 180));
+// DPI-váltás: az egér és a számsor színnel jelzi, aztán visszaáll
+await dev(() => rat.pressDpi(2)); await wait((l) => rat.shown[2].join() === '30,230,110' && [...dev.live.subarray(l * 3, l * 3 + 3)].join() === '30,230,110', 125 - 24); await page.getByText('Most: 1600 DPI').waitFor(); await shot('18-dpi');
+await wait(() => rat.log.filter(([f, fn]) => (f === 14 && fn === 1) || f === 18).at(-1)[0] === 14); // visszakapja a beépített effektet
+await dev(() => { rat.level = 0; }); await page.getByText('Most: 400 DPI').waitFor(); // jelzés nélkül is észreveszi
+// Kattintás: az egér felvillan, a fény jobbról balra végigfut
+await click('Együtt a billentyűzettel'); await click('Fények'); await click('Festés'); await page.locator('h1').click();
+await wait(() => { const v = (id) => Math.max(...dev.live.subarray((125 - id) * 3, (125 - id) * 3 + 3)); return [64, 65, 85, 86].some((id) => v(id) > 200); });
+await click('Egér'); await click('Jobb klikk: Robbanás'); await page.waitForTimeout(1200); await page.locator('h1').click({ button: 'right' }); await page.waitForTimeout(330); await shot('19-kattintas');
+// Játékfények bemutatója
+await click('Játékfények'); await click('Counter-Strike 2 bemutató'); await wait(() => dev.live[(125 - 1) * 3 + 1] > 150); await page.waitForTimeout(1700); await shot('20-cs2');
+await click('EA SPORTS WRC bemutató'); await page.waitForTimeout(3900); await shot('21-wrc'); await click('EA SPORTS WRC bemutató');
+await click('Fények'); await click('Élő effekt'); await click('Robbanás'); await page.waitForTimeout(2600); await click('Lejátszás hanggal'); await wait(() => rat.shown[2].every((v) => v > 180));
 await page.evaluate(() => { const g = navigator.hid.getDevices; navigator.hid.getDevices = async () => [...await g(), rat]; });
 await click('Beállítások');
 await page.locator('.setting', { hasText: 'Vészleállítás' }).getByRole('button').click(); await page.locator('dialog').getByRole('button', { name: 'Visszaállítás' }).click();

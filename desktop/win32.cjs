@@ -1,5 +1,4 @@
 // Windows-hívások. Leütést nem naplóz: csak azt kérdezi le, melyik billentyű van éppen lenyomva.
-const path = require('node:path');
 const api = require('./win32.node');
 if (typeof api.typeUnits !== 'function') throw new Error('A Windows-modul hiányos.');
 
@@ -38,7 +37,15 @@ function pollKeys() {
   return down.length || up.length ? { down, up } : null;
 }
 
-const foregroundApp = () => path.win32.basename(api.frontPath()).toLowerCase() || null;
+// Bal és jobb egérgomb lenyomásának pillanata
+let buttons = [false, false];
+function pollMouse() {
+  const now = [1, 2].map((vk) => api.isDown(vk)), pressed = ['left', 'right'].filter((_, i) => now[i] && !buttons[i]);
+  buttons = now;
+  return pressed;
+}
+const foregroundApp = () => api.frontName().toLowerCase() || null;
+const processes = () => api.processes().split('\n').filter(Boolean);
 
 async function typeText(text) {
   // Megvárja, amíg a kiváltó billentyű módosítói felengednek, különben Ctrl+betű lenne belőle.
@@ -56,4 +63,4 @@ const audio = {
   outputs: () => api.audioOutputs().split('\n').filter(Boolean).map((line) => { const [id, main, peak, name] = line.split('\t'); return { id, main: main === '1', peak: Number(peak) / 1000, name }; }),
 };
 
-module.exports = { audio, pollKeys, foregroundApp, typeText, capsLock: api.capsLock, resetKeys: () => { held = new Set(); polls = 0; } };
+module.exports = { audio, pollMouse, processes, pollKeys, foregroundApp, typeText, capsLock: api.capsLock, resetKeys: () => { held = new Set(); polls = 0; } };

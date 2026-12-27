@@ -5,6 +5,8 @@ import { LEGENDS, MODIFIERS, MEDIA, SHORTCUTS, MACRO_MODES, PRODUCTS, usageLabel
 import { MusicAnalyser, spectrum } from '../lights/music.js';
 import { h, select, slider, toast, ask, download } from './ui.js';
 import { createExtras, assignSlots, slotCode, slotKeys, isNight } from '../extras/extras.js';
+import { DEMO_LENGTH, GameLink, demoState } from '../lights/gamelink.js';
+import { clickAlive, clickLight, cover, dpiLight } from '../lights/reactions.js';
 import { createMouse } from '../mouse/panel.js';
 import { clearTiles, drawTiles, tile } from './gallery.js';
 import { RELEASES_URL, VERSION, fetchReleases, newer } from './updates.js';
@@ -16,6 +18,9 @@ const desktop = window.desktop; // csak a telepített programban létezik
 let prefs = null, displays = [], dark = false, returnTo = null, system = { cpu: 0, ram: 0, idle: 0, caps: false }, battery = null;
 const input = { hits: [], last: new Map(), heat: new Map(), bands: new Array(16).fill(0), screen: null, now: 0, music: new MusicAnalyser() };
 input.bands = input.music.bands;
+// Egérkattintások, a futó játék adatai, és hogy védett játék fut-e (a neve, vagy null)
+let clicks = [], demo = null, safe = null;
+const link = new GameLink(), linkError = {};
 let view = 'light', brush = '#ff3d81', selected = null, macroId = null;
 let kb = null, busy = false, liveOn = false, layout, keys = [], posOf = new Map(), ledOf = new Map();
 let source = null, formula = { key: null, run: null, error: null };
@@ -190,6 +195,25 @@ function paintScreen(colors, now) {
 
 /* ---------- Ütemező: háttérben is fut, ezért külön szálból kapja az órajelet ---------- */
 let sending = false, lastSend = 0;
+// A játék fényei csak bekapcsolva és friss adatnál élnek; a bemutató ugyanezen az úton megy
+let demoAt = 0;
+function gameLights(now) {
+  if (demo) {
+    const t = (now - demo.from) / 1000;
+    if (t > DEMO_LENGTH) { demo = null; link.reset(); return false; }
+    if (now - demoAt > 60) { demoAt = now; link.update(demo.game, demoState(demo.game, t), now / 1000); }
+    return link.active(now / 1000);
+  }
+  return !!link.game && state.games[link.game] && link.active(now / 1000);
+}
+function mouseClick(button) {
+  const kind = state.click.on ? state.click[button] : 'none', p = profile(), at = performance.now() / 1000;
+  if (!kind || kind === 'none' || dark) return;
+  // A csatás jelenetek a leütésre lőnek: a kattintás ugyanúgy lövést ad nekik
+  if (p.light === 'live' && LIVE_EFFECTS[p.live.effect]?.scene && keys.length) { const k = keys[Math.floor(Math.random() * keys.length)]; input.hits = [...input.hits.slice(-11), { id: k.id, x: k.x, v: k.v, at, tone: Math.random() }]; }
+  else clicks = [...clicks.slice(-5), { kind, at, tone: Math.random() }];
+}
+addEventListener('pointerdown', (e) => { if (!watching.click || safe) mouseClick(['left', '', 'right'][e.button] || null); }, true);
 async function tick() {
   const now = performance.now(), p = profile();
   readSource();
@@ -204,13 +228,19 @@ async function tick() {
     colors = new Map(keys.map((k) => [k.id, fx.fn(k, scene.t, set, { hits: [], now: 0, keys }).map((v) => Math.max(0, Math.min(255, v)))]));
   } else if (dark || (native() && state.auto.sleep && system.idle >= state.auto.sleep * 60)) {
     colors = new Map(keys.map((k) => [k.id, [0, 0, 0]]));
+  } else if (gameLights(now)) {
+    colors = link.colors(keys, now / 1000);
   } else {
     override = false;
+    clicks = clicks.filter((c) => clickAlive(c, now / 1000));
+    if (clicks.length && p.light !== 'hw') for (const k of keys) colors.set(k.id, clicks.reduce((c, x) => cover(c, clickLight(k, x, now / 1000)), colors.get(k.id)));
     if (view === 'extras' && extras.showStats) shown = statColors();
   }
+  const level = !dark && !extras.game && mouse.dpiShow(now);
+  if (level) { colors = dpiLight(colors, N_ROW, level); override = true; }
   paintScreen(shown ?? colors, now);
   drawTiles(keys, now);
-  mouse.tick(colors, keys, now, dark || (native() && !!state.auto.sleep && system.idle >= state.auto.sleep * 60));
+  mouse.tick(colors, keys, now, dark || (native() && !!state.auto.sleep && system.idle >= state.auto.sleep * 60), clicks);
   const wantLive = kb && !busy && (override || p.light === 'live' || p.light === 'paint');
   if (sending || !kb || busy) return;
   sending = true;
@@ -239,7 +269,7 @@ function stopSource() {
   source = null; input.screen = null; input.music.reset(); input.bands = input.music.bands;
 }
 // Mire van most szükség: 'audio', 'screen' vagy semmire. A zenére villogó egér is kérhet hangot.
-const currentNeed = () => (profile().light === 'live' && LIVE_EFFECTS[profile().live.effect]?.needs) || (mouse.needsAudio() ? 'audio' : null);
+const currentNeed = () => (profile().light === 'live' && !(safe && LIVE_EFFECTS[profile().live.effect]?.needs === 'screen') && LIVE_EFFECTS[profile().live.effect]?.needs) || (mouse.needsAudio() ? 'audio' : null);
 let sourceTry = 0, nativeAsked = false, outputs = [], mics = [];
 const nativeAudio = () => native() && !!desktop.audio;
 // A választható hangforrások: Windowson minden kimenet, és mindenhol a mikrofonok
@@ -409,8 +439,9 @@ function hwChanged() {
 }
 
 /* ---------- Nézetek ---------- */
-const VIEWS = { light: 'Fények', mouse: 'Egér', keys: 'Kiosztás', macros: 'Makrók', auto: 'Automatika', extras: 'Extrák', settings: 'Beállítások' };
+const VIEWS = { light: 'Fények', mouse: 'Egér', games: 'Játékfények', keys: 'Kiosztás', macros: 'Makrók', auto: 'Automatika', extras: 'Extrák', settings: 'Beállítások' };
 const ICONS = {
+  games: '<rect x="3" y="7" width="18" height="11" rx="5"/><path d="M8 10.5v4M6 12.5h4M15 11.5h.01M17.5 13.5h.01"/>',
   mouse: '<rect x="6.5" y="3" width="11" height="18" rx="5.5"/><path d="M12 6.5v3.5"/>',
   light: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>', keys: '<rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h.01M12 10h.01M17 10h.01M8 14h8"/>',
   macros: '<path d="M8 5v14l11-7z"/>', auto: '<path d="M4 8h11l-3-3M20 16H9l3 3"/>', extras: '<path d="M12 4l2.3 5 5.2.6-3.9 3.6 1.1 5.3L12 15.8 7.3 18.5l1.1-5.3L4.5 9.6 9.7 9z"/>', settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
@@ -421,7 +452,7 @@ const HINTS = {
   paint: 'Kattints vagy húzd végig az egeret a billentyűkön. Jobb gombbal törölsz. A program nélkül csak mentés után marad meg.',
   live: desktop ? 'Az élő effekt addig fut, amíg a Kopogó fut, a háttérben is. Utána visszatér a billentyűzet saját fénye.' : 'Az élő effekt addig fut, amíg ez az ablak nyitva van. Utána visszatér a billentyűzet saját fénye.',
   keys: 'Válaszd ki a billentyűt vagy a tekerőt, amelyiknek más feladatot adnál.',
-  macros: 'A makrókat a Kiosztás fülön rendelheted billentyűhöz.', auto: '', extras: '', settings: '', mouse: '',
+  macros: 'A makrókat a Kiosztás fülön rendelheted billentyűhöz.', auto: '', extras: '', settings: '', mouse: '', games: '',
 };
 // Újrarajzolás után a fókusz ugyanarra a vezérlőre kerül vissza, így billentyűzetről is kezelhető marad.
 const focusName = (el) => `${el.tagName}|${el.getAttribute('aria-label') ?? el.textContent}`;
@@ -433,7 +464,7 @@ function render() {
   $('profile-delete').disabled = state.profiles.length < 2;
   $('views').replaceChildren(...Object.entries(VIEWS).map(([id, name]) => h('button', { class: 'nav-item', pressed: id === view, onclick: () => { stopRecording(); extras.endGame(); view = id; render(); scrollTo(0, 0); } }, icon(id), name)));
   $('hint').textContent = HINTS[view === 'light' ? p.light : view];
-  $('panel').replaceChildren(...{ light: lightPanel, mouse: mouse.panel, keys: keysPanel, macros: macrosPanel, auto: extras.autoPanel, extras: extras.extrasPanel, settings: settingsPanel }[view]().filter(Boolean));
+  $('panel').replaceChildren(...{ light: lightPanel, mouse: mouse.panel, games: gamesPanel, keys: keysPanel, macros: macrosPanel, auto: extras.autoPanel, extras: extras.extrasPanel, settings: settingsPanel }[view]().filter(Boolean));
   $('mouse').hidden = !mouse.connected() && view !== 'mouse';
   drawLegends();
   syncDesktop();
@@ -588,6 +619,43 @@ $('plate').addEventListener('click', (e) => {
 
 /* Kiosztás */
 const actionKind = (a) => (!a ? 'factory' : a.type === 'raw' ? 'media' : a.type);
+/* Játékok */
+const LINKED = {
+  cs2: { name: 'Counter-Strike 2', text: 'A felső sor az életerőd, a számsor a tárad. Lövésre lövedék fut végig, ölésre robbanás jön, a bomba egyre gyorsabban villog, a vakítótól minden kifehéredik.', after: 'Ha fut a CS2, indítsd újra.' },
+  wrc: { name: 'EA SPORTS WRC', text: 'A felső sor a fordulatszám, és villog, amikor váltani kell. A számsor a fokozatot mutatja, a W a gázt, az S a féket, a szóköz a kéziféket. Az út csíkjai a sebességgel futnak.', after: 'Ha fut a WRC, indítsd újra.' },
+};
+async function setGame(game, on) {
+  await desktop.gameSetup(game, on);
+  state.games[game] = on; delete linkError[game]; persist(); await sendGames();
+  toast(on ? `Bekapcsolva. ${LINKED[game].after}` : 'Kikapcsolva.');
+  render();
+}
+async function sendGames() { if (desktop?.games) setSafe(await desktop.games(state.games)); }
+function setSafe(name) {
+  if (name === safe) return;
+  const before = safe; safe = name;
+  if (safe && source?.kind === 'screen') stopSource();
+  if (!safe) resumed = '';
+  if (safe && safe !== 'mindig') toast(`Védett mód: ${safe} fut.`); else if (before && !safe) toast('A védett mód véget ért.');
+  render();
+}
+function gamesPanel() {
+  const g = state.games, exe = h('input', { type: 'text', 'aria-label': 'Játék programneve', placeholder: 'például jatek.exe', style: 'width:200px' });
+  const add = () => { let n = exe.value.trim().toLowerCase(); if (!n) return; if (!n.endsWith('.exe')) n += '.exe'; if (/[\\/:*?"<>|]/.test(n)) { toast('Csak a program nevét írd be, útvonal nélkül.', true); return; } g.apps = [...new Set([...g.apps, n])]; persist(); sendGames().catch(fail); render(); };
+  const card = (id) => h('div', { class: 'card stack' }, h('h2', {}, LINKED[id].name), h('p', { class: 'soft' }, LINKED[id].text),
+    h('div', { class: 'row' }, native() && h('button', { class: `cap${g[id] ? '' : ' strong'}`, 'aria-label': `${LINKED[id].name} ${g[id] ? 'kikapcsolása' : 'bekapcsolása'}`, onclick: guard(() => setGame(id, !g[id])) }, g[id] ? 'Kikapcsolás' : 'Bekapcsolás'),
+      h('button', { class: 'cap', 'aria-label': `${LINKED[id].name} bemutató`, onclick: () => { link.reset(); demo = demo?.game === id ? null : { game: id, from: performance.now() }; } }, 'Bemutató')),
+    native() && h('p', { class: linkError[id] ? 'error' : 'soft' }, linkError[id] ?? (g[id] ? (link.game === id && link.active(performance.now() / 1000) && !demo ? 'Érkezik az adat a játékból.' : 'Várom a játékot.') : 'Ki van kapcsolva.')));
+  return [!native() && h('p', {}, 'A játékhoz kötött fények a telepített Windows-programban működnek. A bemutató itt is megy.'),
+    h('div', { class: 'cols even' }, card('cs2'), card('wrc')),
+    h('div', { class: 'below card stack' }, h('h2', {}, 'Védett mód'),
+      h('p', {}, safe ? (safe === 'mindig' ? 'Folyamatosan be van kapcsolva.' : `Most be van kapcsolva, mert fut: ${safe}`) : 'Most ki van kapcsolva, mert nem fut védett játék.'),
+      h('p', { class: 'soft' }, 'Csalásvédelemmel futó játék mellett a Kopogó nem figyeli a billentyűket és az egeret, nem ír be szöveget, és nem nézi a képernyőt. A fények, a zene és a játék saját adatai tovább működnek. A leütésre és kattintásra induló fények ilyenkor szünetelnek.'),
+      h('p', { class: 'soft' }, 'A billentyűzetbe feltöltött makrókat a billentyűzet maga futtatja, ezeket a védett mód nem kapcsolja ki. Online játékban ne használd őket.'),
+      native() && h('div', { class: 'row' }, 'Mikor legyen bekapcsolva', select(g.safe, [['auto', 'Magától, védett játéknál'], ['always', 'Mindig']], (v) => { g.safe = v; persist(); sendGames().catch(fail); }, { 'aria-label': 'Védett mód' })),
+      native() && h('div', { class: 'row' }, 'További játék', exe, h('button', { class: 'cap', onclick: add }, 'Hozzáadás')),
+      g.apps.length > 0 && h('div', { class: 'row' }, g.apps.map((a) => h('button', { class: 'quiet', 'aria-label': `${a} törlése a védett játékok közül`, onclick: () => { g.apps = g.apps.filter((x) => x !== a); persist(); sendGames().catch(fail); render(); } }, `${a} törlése`))))];
+}
 function keysPanel() {
   const p = profile(), count = Object.keys(p.keymap).length, dirtyKeys = isDirty();
   const foot = h('div', { class: 'pending' },
@@ -861,6 +929,7 @@ function syncDesktop() {
   const next = {
     keys: native() && (state.sound.on || state.stats.on || (live && (!!fx?.reactive || l.second !== 'none'))),
     system: state.auto.sleep > 0 || (live && (l.caps || ['cpu', 'ram'].some((x) => [l.rowF, l.rowN].includes(x)))),
+    click: native() && state.click.on,
     app: native() && (state.auto.rules.length > 0 || view === 'auto'),
   };
   if (JSON.stringify(next) !== JSON.stringify(watching)) { watching = next; desktop.watch(next); }
@@ -885,6 +954,16 @@ async function startDesktop() {
   if (displays.some((d) => d.id === state.display)) desktop.useDisplay(state.display); else state.display = null;
   desktop.onKeys(({ down, up }) => { down.forEach(keyDown); up.forEach(keyUp); });
   desktop.onSystem((s) => { system = s; });
+  desktop.onClick?.(mouseClick);
+  desktop.onSafe?.(setSafe);
+  desktop.onGame?.(({ game, data, error }) => {
+    if (error) { linkError[game] = error; if (view === 'games') render(); return; }
+    if (demo) return;
+    const was = link.game === game && link.active(performance.now() / 1000);
+    link.update(game, data, performance.now() / 1000);
+    if (view === 'games' && was !== link.active(performance.now() / 1000)) render();
+  });
+  await sendGames();
   desktop.onHotkey(guard((id) => extras.runSmart(id.startsWith('m') ? state.mouse.smart[id.slice(1)] : profile().keymap[id])));
   desktop.onTray((m) => { if (m.profile) switchProfile(m.profile); else setDark(m.dark); });
   desktop.onApp((name) => {

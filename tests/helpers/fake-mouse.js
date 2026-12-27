@@ -25,10 +25,12 @@ export class FakeMouse extends EventTarget {
   }
   // Működik-e a két fő gomb, ahogy az igazi egéren?
   get clicks() { const b = this.sectors.get(this.active), n = this.size; if (this.mode !== 1) return this.hub !== 'elengedett'; return crc16(b, n - 2) === ((b[n - 2] << 8) | b[n - 1]) && [1, 2].every((bit) => [0, 1, 2, 3, 4, 5].some((i) => b[32 + i * 4] === 0x80 && b[33 + i * 4] === 1 && b[35 + i * 4] === bit)); }
+  // A DPI gomb megnyomása: magától jelzi, melyik fokozat él
+  pressDpi(level) { this.level = level; const out = new Uint8Array(19); out.set([0xff, this.features[0x8100], 0x10, level]); const e = new Event('inputreport'); e.reportId = 0x11; e.data = new DataView(out.buffer); this.dispatchEvent(e); }
   process(feature, fn, p, out) {
     let error = 0; const reply = (b) => out.set(b, 3), f = this.features;
     if (feature === 0 && fn === 0) reply([f[(p[0] << 8) | p[1]] ?? 0]);
-    else if (feature === f[0x2201]) { if (fn === 1) reply([0, 0, 200, 0xe0, 50, 0x1f, 0x40]); else if (fn === 2) reply([0, 3, 0x20]); else error = 7; }
+    else if (feature === f[0x2201]) { if (fn === 1) reply([0, 0, 200, 0xe0, 50, 0x1f, 0x40]); else if (fn === 2) { const b = this.sectors.get(this.active), at = 3 + this.level * 2; reply([0, b[at + 1], b[at]]); } else error = 7; }
     else if (feature === f[0x8060] && fn === 0) reply([0x8b]);
     else if (feature === f[0x8071] && fn === 5) { this.control = p[1]; } else if (feature === f[0x8071] && fn === 1) { if (this.control !== 3) error = 5; else this.effect = p; }
     else if (feature === f[0x8081] && fn === 1) { for (let i = 0; i < 16 && p[i] !== 0xff; i += 4) this.zones[p[i]] = p.slice(i + 1, i + 4); } else if (feature === f[0x8081] && fn === 7) { if (this.control === 3) this.shown = structuredClone(this.zones); }

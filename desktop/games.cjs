@@ -1,0 +1,109 @@
+// Játékok hivatalos adatkapcsolata. A játék magától küld adatot erre a gépre; a játékhoz semmi nem nyúl hozzá.
+//   Counter-Strike 2: Game State Integration (HTTP), EA SPORTS WRC: beépített UDP-telemetria.
+const http = require('node:http');
+const dgram = require('node:dgram');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { execFile } = require('node:child_process');
+
+const CS2_PORT = 38271, WRC_PORT = 38272, STRUCTURE = 'kopogo';
+// Csupa 4 bájtos tört, a végén három 1 bájtos szám: 31 bájt
+const WRC_FLOATS = ['shiftlights_fraction', 'vehicle_engine_rpm_current', 'vehicle_engine_rpm_max', 'vehicle_speed', 'vehicle_throttle', 'vehicle_brake', 'vehicle_handbrake'];
+const WRC_BYTES = ['vehicle_gear_index', 'vehicle_gear_index_neutral', 'vehicle_gear_index_reverse'];
+
+function readWrc(b) {
+  if (b.length !== WRC_FLOATS.length * 4 + WRC_BYTES.length) return null;
+  const f = WRC_FLOATS.map((_, i) => b.readFloatLE(i * 4));
+  if (!f.every(Number.isFinite)) return null;
+  const [gear, neutral, reverse] = WRC_BYTES.map((_, i) => b[WRC_FLOATS.length * 4 + i]);
+  return { shift: f[0], rpm: f[1], rpmMax: f[2], speed: f[3], throttle: f[4], brake: f[5], handbrake: f[6], gear: gear === neutral ? 'N' : gear === reverse ? 'R' : gear };
+}
+
+// Csak ez a gép éri el, és csak a titkos kulccsal küldött adatot fogadja el
+function listenCs2(token, send, failed) {
+  const server = http.createServer((req, res) => {
+    let body = '', size = 0;
+    req.on('data', (c) => { size += c.length; if (size > 262144) req.destroy(); else body += c; });
+    req.on('error', () => {});
+    req.on('end', () => {
+      let data = null;
+      try { data = JSON.parse(body); } catch { /* hibás adat */ }
+      const ok = req.method === 'POST' && data?.auth?.token === token;
+      res.writeHead(ok ? 200 : 403).end();
+      if (ok) { delete data.auth; send({ game: 'cs2', data }); }
+    });
+  });
+  server.on('error', failed);
+  server.listen(CS2_PORT, '127.0.0.1');
+  return () => { server.close(); server.closeAllConnections(); };
+}
+function listenWrc(send, failed) {
+  const socket = dgram.createSocket('udp4');
+  let last = 0;
+  socket.on('message', (b) => { const now = Date.now(); if (now - last < 25) return; const data = readWrc(b); if (data) { last = now; send({ game: 'wrc', data }); } });
+  socket.on('error', (e) => { failed(e); try { socket.close(); } catch { /* már zárva */ } });
+  socket.bind(WRC_PORT, '127.0.0.1');
+  return () => { try { socket.close(); } catch { /* már zárva */ } };
+}
+
+/* ---------- Beállítás a játékokban ---------- */
+const steamPath = () => new Promise((done) => {
+  if (process.platform !== 'win32') { done(null); return; }
+  execFile('reg', ['query', 'HKCU\\Software\\Valve\\Steam', '/v', 'SteamPath'], { windowsHide: true }, (e, out) => done(e ? null : out.match(/SteamPath\s+REG_SZ\s+(.+)/)?.[1].trim() ?? null));
+});
+function cs2Folder(steam) {
+  if (!steam) return null;
+  const libraries = [steam];
+  try { for (const m of fs.readFileSync(path.join(steam, 'steamapps', 'libraryfolders.vdf'), 'utf8').matchAll(/"path"\s+"([^"]+)"/g)) libraries.push(m[1].replace(/\\\\/g, '\\')); } catch { /* egyetlen könyvtár van */ }
+  return libraries.map((l) => path.join(l, 'steamapps', 'common', 'Counter-Strike Global Offensive', 'game', 'csgo', 'cfg')).find((f) => fs.existsSync(f)) ?? null;
+}
+const cs2File = (token) => `"Kopogo"
+{
+  "uri" "http://127.0.0.1:${CS2_PORT}"
+  "timeout" "5.0"
+  "buffer" "0.05"
+  "throttle" "0.05"
+  "heartbeat" "10.0"
+  "auth" { "token" "${token}" }
+  "data" { "provider" "1" "map" "1" "round" "1" "player_id" "1" "player_state" "1" "player_weapons" "1" }
+}
+`;
+function setCs2(folder, token, on) {
+  if (!folder) { if (!on) return; throw new Error('Nem találom a Counter-Strike 2-t. Telepítsd a Steamen, indítsd el egyszer, aztán próbáld újra.'); }
+  const file = path.join(folder, 'gamestate_integration_kopogo.cfg');
+  if (on) fs.writeFileSync(file, cs2File(token)); else fs.rmSync(file, { force: true });
+}
+// A config.json más programok bejegyzéseit is tartalmazhatja: azok érintetlenek maradnak
+function setWrc(documents, on) {
+  const folder = path.join(documents, 'My Games', 'WRC', 'telemetry'), file = path.join(folder, 'config.json');
+  if (!fs.existsSync(file)) { if (!on) return; throw new Error('Nem találom az EA SPORTS WRC beállításait. Indítsd el egyszer a játékot, lépj ki belőle, aztán próbáld újra.'); }
+  const text = fs.readFileSync(file, 'utf8').replace(/^\ufeff/, '');
+  let config = null;
+  try { config = JSON.parse(text); } catch { /* lent jelzi */ }
+  const list = config?.udp?.packets;
+  if (!Array.isArray(list)) throw new Error('A WRC beállítófájlja nem a várt felépítésű, ezért nem módosítottam.');
+  if (on && !fs.existsSync(`${file}.kopogo-mentes`)) fs.writeFileSync(`${file}.kopogo-mentes`, text);
+  config.udp.packets = list.filter((p) => p?.structure !== STRUCTURE);
+  const own = path.join(folder, 'udp', `${STRUCTURE}.json`);
+  if (on) {
+    config.udp.packets.push({ structure: STRUCTURE, packet: 'session_update', ip: '127.0.0.1', port: WRC_PORT, frequencyHz: 30, bEnabled: true });
+    fs.mkdirSync(path.dirname(own), { recursive: true });
+    fs.writeFileSync(own, JSON.stringify({ versions: { schema: 1, data: 3 }, id: STRUCTURE, header: { channels: [] }, packets: [{ id: 'session_update', channels: [...WRC_FLOATS, ...WRC_BYTES] }] }, null, 2));
+  }
+  fs.writeFileSync(`${file}.uj`, JSON.stringify(config, null, 2));
+  fs.renameSync(`${file}.uj`, file);
+  if (!on) fs.rmSync(own, { force: true });
+}
+function readToken(file) {
+  try { const t = fs.readFileSync(file, 'utf8').trim(); if (/^[0-9a-f]{32}$/.test(t)) return t; } catch { /* első használat */ }
+  const t = crypto.randomBytes(16).toString('hex'); fs.writeFileSync(file, t); return t;
+}
+
+/* ---------- Védett játék felismerése ---------- */
+// Vagy a játékot ismeri fel, vagy a vele együtt induló védelmet. A mindig futókat (például Vanguard) nem, mert azzal sosem lenne vége.
+const GAMES = ['cs2.exe', 'wrc.exe', 'valorant-win64-shipping.exe', 'league of legends.exe', 'r5apex.exe', 'r5apex_dx12.exe', 'fortniteclient-win64-shipping.exe', 'cod.exe', 'rainbowsix.exe', 'escapefromtarkov.exe'];
+const GUARDS = /^(easyanticheat.*|eaanticheat.*|beservice.*)\.exe$/;
+const protectedGame = (names, extra = []) => { const list = names.map((n) => n.toLowerCase()); return list.find((n) => GAMES.includes(n) || extra.includes(n)) ?? list.find((n) => GUARDS.test(n)) ?? null; };
+
+module.exports = { CS2_PORT, WRC_PORT, WRC_FLOATS, WRC_BYTES, readWrc, listenCs2, listenWrc, steamPath, cs2Folder, setCs2, setWrc, readToken, protectedGame };

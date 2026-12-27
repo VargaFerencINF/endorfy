@@ -4,6 +4,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const { execFile } = require('node:child_process');
 
+const games = require('./games.cjs');
+
 const VENDOR_ID = 0x3299;
 let win32 = null;
 if (process.platform === 'win32') { try { win32 = require('./win32.cjs'); } catch (e) { console.error('A Windows-funkciók nem érhetők el:', e); } }
@@ -31,7 +33,21 @@ function cpuLoad() {
   cpuBefore = now;
   return Math.max(0, Math.min(1, load));
 }
+// Védett játék mellett a program nem figyel billentyűt és egeret, nem ír be szöveget, és nem nézi a képernyőt.
+// Nem rejtőzik: tényleg abbahagyja, amit egy csalásvédelem félreérthetne.
+let safe = null, safeSet = { mode: 'auto', apps: [] }, wanted = {};
+function checkSafe() {
+  let next = null;
+  try { next = safeSet.mode === 'always' ? 'mindig' : win32 ? games.protectedGame(win32.processes(), safeSet.apps) : null; } catch (e) { console.error(e); }
+  if (next === safe) return;
+  safe = next;
+  watch(wanted);
+  send('safe', safe);
+}
 function watch(what) {
+  wanted = what;
+  if (safe) what = { ...what, keys: false, click: false };
+  every('click', win32 && what.click, 16, () => { for (const b of win32.pollMouse()) send('click', b); });
   if (win32 && !what.keys && timers.keys) win32.resetKeys();
   every('keys', win32 && what.keys, 16, () => { const k = win32.pollKeys(); if (k) send('keys', k); });
   every('system', what.system, 1000, () => send('system', { cpu: cpuLoad(), ram: 1 - os.freemem() / os.totalmem(), idle: powerMonitor.getSystemIdleTime(), caps: win32?.capsLock() ?? false }));
@@ -104,6 +120,7 @@ app.whenReady().then(() => {
   ses.setDevicePermissionHandler((d) => d.deviceType === 'hid' && ours(d.device));
   ses.on('select-hid-device', (e, details, done) => { e.preventDefault(); done(details.deviceList.find(ours)?.deviceId ?? ''); });
   ses.setDisplayMediaRequestHandler(async (request, done) => {
+    if (safe) { done({}); return; }
     try {
       const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } });
       const video = sources.find((s) => s.display_id === String(displayId ?? screen.getPrimaryDisplay().id)) ?? sources[0];
@@ -143,7 +160,22 @@ handle('open', async (target) => {
   const error = await shell.openPath(target);
   if (error) throw new Error(`Nem sikerült megnyitni: ${error}`);
 });
-handle('type', (text) => { if (!win32) throw new Error('Szöveget csak Windowson tud beírni.'); return win32.typeText(String(text).slice(0, 5000)); });
+// Melyik játék adatait fogadja, és mikor legyen védett mód
+const links = {};
+handle('games', (set) => {
+  safeSet = { mode: set?.safe === 'always' ? 'always' : 'auto', apps: (Array.isArray(set?.apps) ? set.apps : []).map((a) => String(a).toLowerCase()).slice(0, 50) };
+  every('safe', !!win32, 2500, checkSafe);
+  checkSafe();
+  for (const [game, open] of Object.entries({ cs2: (failed) => games.listenCs2(games.readToken(path.join(app.getPath('userData'), 'cs2-kulcs.txt')), (m) => send('game', m), failed), wrc: (failed) => games.listenWrc((m) => send('game', m), failed) })) {
+    if (!set?.[game]) { links[game]?.(); delete links[game]; } else if (!links[game]) links[game] = open((e) => { delete links[game]; send('game', { game, error: e.code === 'EADDRINUSE' ? 'Egy másik program foglalja a játék kapcsolatát. Indítsd újra a gépet.' : e.message }); });
+  }
+  return safe;
+});
+handle('game-setup', async ({ game, on }) => {
+  if (game === 'cs2') games.setCs2(games.cs2Folder(await games.steamPath()), games.readToken(path.join(app.getPath('userData'), 'cs2-kulcs.txt')), !!on);
+  else if (game === 'wrc') games.setWrc(app.getPath('documents'), !!on);
+});
+handle('type', (text) => { if (safe) throw new Error('Védett játék fut, ezért most nem írok be szöveget.'); if (!win32) throw new Error('Szöveget csak Windowson tud beírni.'); return win32.typeText(String(text).slice(0, 5000)); });
 handle('pick-file', async () => (await dialog.showOpenDialog(win, { title: 'Mit indítson a billentyű?', properties: ['openFile', 'dontAddToRecent'], buttonLabel: 'Kiválasztás' })).filePaths[0] ?? null);
 // A hangkimenet figyelése: null leállítja, üres szöveg az alapértelmezett kimenet
 handle('audio', (id) => {

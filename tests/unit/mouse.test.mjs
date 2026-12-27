@@ -75,3 +75,7 @@ test('G HUB után szoftveres módban hagyott egér írás nélkül magához tér
   const d = new FakeMouse({ hostMode: true }); d.hub = 'elengedett'; assert.equal(d.clicks, false);
   const m = new GamingMouse(d, { timeout: 60 }); await m.open(); await m.wake(); assert.ok(d.clicks); assert.equal(d.writes, 0);
 });
+
+test('a DPI gomb jelzését akkor is észreveszi, ha épp nem vár választ', async () => {
+  const [m, d] = await open(); let got = null; m.onLevel = (i) => { got = i; }; d.pressDpi(2); await new Promise((r) => setTimeout(r, 5)); assert.equal(got, 2); assert.equal(await m.currentDpi(), 1600);
+});

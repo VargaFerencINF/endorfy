@@ -1,5 +1,6 @@
 // Profilok tárolása a böngészőben, importált fájlok ellenőrzése.
 import { SMART } from '../extras/extras.js';
+import { CLICK_EFFECTS } from '../lights/reactions.js';
 import { OWN_EFFECTS } from '../mouse/lights.js';
 import { SOUND_STYLES } from '../extras/sounds.js';
 
@@ -64,7 +65,8 @@ function cleanExtras(raw) {
     sound: { on: s.on === true, style: Object.hasOwn(SOUND_STYLES, s.style) ? s.style : 'thock', volume: num(s.volume, 5, 100, 50), release: s.release !== false },
     stats: { on: t.on === true, total: num(t.total, 0, Infinity, 0), keys: counts(t.keys), days: counts(t.days) },
     best: counts(raw?.best), slots: counts(raw?.slots), signal: raw?.signal === 'combo' ? 'combo' : 'f13', uploaded: raw?.uploaded ?? {}, display: raw?.display ?? null, timerNuke: raw?.timerNuke === true,
-    mouse: { smart: Object.fromEntries(Object.entries(raw?.mouse?.smart ?? {}).filter(([i]) => /^\d$/.test(i)).map(([i, v]) => [i, cleanAction(v, true)]).filter(([, v]) => v?.type === 'smart')), backup: raw?.mouse?.backup ?? {}, enabled: raw?.mouse?.enabled === true }, audioSource: str(raw?.audioSource, 'auto', 600), updates: raw?.updates !== false, hwChanged: raw?.hwChanged === true,
+    mouse: { smart: Object.fromEntries(Object.entries(raw?.mouse?.smart ?? {}).filter(([i]) => /^\d$/.test(i)).map(([i, v]) => [i, cleanAction(v, true)]).filter(([, v]) => v?.type === 'smart')), backup: raw?.mouse?.backup ?? {}, enabled: raw?.mouse?.enabled === true }, click: { on: raw?.click?.on !== false, left: Object.hasOwn(CLICK_EFFECTS, raw?.click?.left) ? raw.click.left : 'shot', right: Object.hasOwn(CLICK_EFFECTS, raw?.click?.right) ? raw.click.right : 'boom' }, dpiLight: raw?.dpiLight !== false,
+    games: { cs2: raw?.games?.cs2 === true, wrc: raw?.games?.wrc === true, safe: raw?.games?.safe === 'always' ? 'always' : 'auto', apps: (Array.isArray(raw?.games?.apps) ? raw.games.apps : []).filter((a) => typeof a === 'string' && /^[^\\/:*?"<>|]{1,100}\.exe$/i.test(a)).slice(0, 50) }, audioSource: str(raw?.audioSource, 'auto', 600), updates: raw?.updates !== false, hwChanged: raw?.hwChanged === true,
   };
 }
 

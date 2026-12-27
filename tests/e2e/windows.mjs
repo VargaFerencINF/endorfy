@@ -1,7 +1,9 @@
 // Valódi Windowson fut: csendben telepít, elindítja a programot, kipróbálja a natív részeket, majd eltávolítja.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, readdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import dgram from 'node:dgram';
+import os from 'node:os';
 import path from 'node:path';
 import { build } from 'esbuild';
 import { chromium } from 'playwright-core';
@@ -75,6 +77,40 @@ keys('^a^c'); await sleep(500);
 const clip = execFileSync('powershell', ['-NoProfile', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Clipboard'], { encoding: 'utf8' });
 console.log('Jegyzettömb:', clip.trim());
 assert.match(clip, /Őrült írógép/, 'az okos billentyű beírta a szöveget');
+// Játékfények: utánzott Steam- és WRC-mappa, a játékok helyett a teszt küldi az adatot
+const steam = mkdtempSync(path.join(os.tmpdir(), 'steam-')), cfg = path.join(steam, 'steamapps', 'common', 'Counter-Strike Global Offensive', 'game', 'csgo', 'cfg');
+mkdirSync(cfg, { recursive: true });
+execFileSync('reg', ['add', 'HKCU\\Software\\Valve\\Steam', '/v', 'SteamPath', '/t', 'REG_SZ', '/d', steam.replaceAll('\\', '/'), '/f']);
+const wrc = path.join(execFileSync('powershell', ['-NoProfile', '-Command', "[Environment]::GetFolderPath('MyDocuments')"], { encoding: 'utf8' }).trim(), 'My Games', 'WRC', 'telemetry');
+mkdirSync(wrc, { recursive: true }); writeFileSync(path.join(wrc, 'config.json'), '{"schema":2,"udp":{"packets":[]}}');
+const led = (id) => page.evaluate((i) => [...(dev.live ?? new Uint8Array(999)).subarray((125 - i) * 3, (125 - i) * 3 + 3)], id);
+await click('Játékfények'); await click('Counter-Strike 2 bekapcsolása');
+await until('a CS2 beállítófájlja a helyére került', () => existsSync(path.join(cfg, 'gamestate_integration_kopogo.cfg')));
+const token = readFileSync(path.join(cfg, 'gamestate_integration_kopogo.cfg'), 'utf8').match(/"token" "(\w+)"/)[1];
+const cs2 = (health) => fetch('http://127.0.0.1:38271', { method: 'POST', body: JSON.stringify({ auth: { token }, provider: { steamid: '1' }, player: { steamid: '1', team: 'CT', activity: 'playing', state: { health } } }) });
+await until('a CS2 életereje látszik a billentyűzeten', async () => { assert.equal((await cs2(100)).status, 200); await sleep(200); return (await led(12))[1] > 200; });
+await until('sérülésre fogy a sáv', async () => { await cs2(50); await sleep(200); return Math.max(...await led(12)) < 40; });
+await click('EA SPORTS WRC bekapcsolása');
+await until('a WRC beállítása a helyére került', () => JSON.parse(readFileSync(path.join(wrc, 'config.json'), 'utf8')).udp.packets.length === 1);
+const udp = dgram.createSocket('udp4'), lap = Buffer.alloc(31); [1, 7000, 8000, 40, 1, 0, 0].forEach((v, i) => lap.writeFloatLE(v, i * 4)); lap[28] = 4;
+await until('a WRC fokozata látszik a számsoron', async () => { for (let i = 0; i < 6; i++) { udp.send(lap, 38272, '127.0.0.1'); await sleep(50); } return (await led(25)).every((v) => v === 255); });
+udp.close();
+await click('Counter-Strike 2 kikapcsolása'); await until('kikapcsoláskor eltűnik a beállítófájl', () => !existsSync(path.join(cfg, 'gamestate_integration_kopogo.cfg')));
+
+// Kattintás másik programban, majd védett mód: egy csalásvédelem nevű folyamat alatt a figyelésnek meg kell állnia
+await page.evaluate(() => { window.clicks = 0; desktop.onClick(() => { window.clicks++; }); });
+const tap = () => execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -Namespace N -Name M -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);'; [N.M]::mouse_event(8,0,0,0,[UIntPtr]::Zero); Start-Sleep -m 80; [N.M]::mouse_event(16,0,0,0,[UIntPtr]::Zero)`]);
+await until('az egérkattintást észreveszi', async () => { tap(); await sleep(150); return page.evaluate(() => clicks > 0); });
+const guardExe = path.join(steam, 'EasyAntiCheat.exe'); copyFileSync('C:\\Windows\\System32\\PING.EXE', guardExe);
+const guard = spawn(guardExe, ['-n', '60', '127.0.0.1'], { stdio: 'ignore' });
+await until('a védett mód magától bekapcsol', () => page.getByText('mert fut: easyanticheat.exe').isVisible());
+await page.screenshot({ path: 'dist/vedett.png', fullPage: true });
+await page.evaluate(() => { window.clicks = 0; window.got = []; }); tap(); keys('qqqq'); await sleep(600);
+assert.deepEqual(await page.evaluate(() => [clicks, got.length]), [0, 0], 'védett módban nem figyel billentyűt és egeret');
+assert.match(await page.evaluate(() => desktop.type('x').then(() => 'beírta', (e) => e.message)), /Védett játék fut/);
+console.log('ok: védett módban nem figyel és nem ír be');
+guard.kill();
+await until('utána a figyelés visszatér', async () => { tap(); await sleep(200); return page.evaluate(() => clicks > 0); });
 assert.deepEqual(errors, []);
 // Vészbillentyű: billentyűzetről, másik programból is visszaállít és kilép
 press(0x4b, [0x11, 0x12, 0x10]);

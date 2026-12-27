@@ -61,3 +61,12 @@ Minden üzenet 20 bájtos: `11 FF`, a funkció sorszáma, a hívás száma (fels
 | `8100` | beépített memória: DPI-fokozatok, gombok, gyakoriság |
 
 A memória írása előtt a program a teljes profilt kiolvassa, csak a kért bájtokat írja át, CRC-CCITT összeggel zárja, majd visszaolvasva ellenőrzi. Bal kattintás nélküli kiosztást nem ment.
+
+# Játékok
+
+A Kopogó a játékokhoz nem nyúl hozzá: nem olvassa a memóriájukat, nem tölt beléjük semmit, és a folyamatukat sem nyitja meg. A játék küldi az adatot erre a gépre.
+
+- **Counter-Strike 2**: Game State Integration. A `gamestate_integration_kopogo.cfg` a játék `cfg` mappájába kerül; a játék HTTP-n küld a `127.0.0.1:38271` címre, titkos kulccsal.
+- **EA SPORTS WRC**: a játék UDP-telemetriája. A `Dokumentumok/My Games/WRC/telemetry/config.json` egy új bejegyzést kap, a csomag leírása az `udp/kopogo.json`. 31 bájt a `127.0.0.1:38272` címre: hét 4 bájtos tört (váltásjelző, fordulat, legnagyobb fordulat, sebesség, gáz, fék, kézifék), majd három 1 bájtos szám (fokozat, üres, hátramenet). Az eredeti beállításról `config.json.kopogo-mentes` néven másolat készül.
+
+**Védett mód.** 2,5 másodpercenként megnézi a futó programok nevét. Ismert játéknál vagy csalásvédelemnél leáll a `GetAsyncKeyState` lekérdezése, a `SendInput` és a képernyő figyelése. Ez nem rejtőzés: a program látható marad, csak nem csinál olyat, amit félre lehetne érteni.

@@ -4,6 +4,7 @@
 #define COBJMACROS
 #define INITGUID
 #include <windows.h>
+#include <tlhelp32.h>
 #include <initguid.h>
 #include <mmdeviceapi.h>
 #include <audioclient.h>
@@ -42,13 +43,32 @@ static napi_value caps_lock(napi_env env, napi_callback_info info) { (void)info;
 static napi_value layout(napi_env env, napi_callback_info info) { (void)info; return number(env, (uint32_t)(ULONG_PTR)front_layout()); }
 static napi_value scan_to_key(napi_env env, napi_callback_info info) { return number(env, MapVirtualKeyExW(arg_uint(env, info), MAPVK_VSC_TO_VK_EX, front_layout()) & 0xff); }
 
-static napi_value front_path(napi_env env, napi_callback_info info) {
+// Folyamatok neve a Windows listájából. Más program folyamatát nem nyitja meg: a védett játékok ezt zokon vennék.
+// want = 0: mind, soronként; különben csak az adott azonosítójú.
+static size_t process_names(DWORD want, wchar_t *text, size_t max) {
+  size_t used = 0; PROCESSENTRY32W e; e.dwSize = sizeof e;
+  HANDLE list = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (list == INVALID_HANDLE_VALUE) return 0;
+  for (BOOL ok = Process32FirstW(list, &e); ok; ok = Process32NextW(list, &e)) {
+    size_t n = (size_t)lstrlenW(e.szExeFile);
+    if ((want && e.th32ProcessID != want) || used + n + 1 > max) continue;
+    CopyMemory(text + used, e.szExeFile, n * sizeof(wchar_t)); used += n;
+    if (want) break;
+    text[used++] = L'\n';
+  }
+  CloseHandle(list);
+  return used;
+}
+static napi_value front_name(napi_env env, napi_callback_info info) {
   (void)info;
-  DWORD pid = 0, size = 0; wchar_t path[1024];
+  DWORD pid = 0; wchar_t name[MAX_PATH + 1];
   GetWindowThreadProcessId(GetForegroundWindow(), &pid);
-  HANDLE p = pid ? OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid) : NULL;
-  if (p) { size = 1024; if (!QueryFullProcessImageNameW(p, 0, path, &size)) size = 0; CloseHandle(p); }
-  napi_value v = NULL; make_string(env, path, size, &v); return v;
+  napi_value v = NULL; make_string(env, name, pid ? process_names(pid, name, MAX_PATH + 1) : 0, &v); return v;
+}
+static napi_value processes(napi_env env, napi_callback_info info) {
+  (void)info;
+  static wchar_t text[65536];
+  napi_value v = NULL; make_string(env, text, process_names(0, text, 65536), &v); return v;
 }
 
 // Legfeljebb 64 UTF-16 egység beírása; igaz, ha a Windows mindet elfogadta.
@@ -233,7 +253,7 @@ __declspec(dllexport) napi_value napi_register_module_v1(napi_env env, napi_valu
   LOAD(get_cb_info, "napi_get_cb_info"); LOAD(get_uint32, "napi_get_value_uint32"); LOAD(get_string, "napi_get_value_string_utf16");
   LOAD(make_uint32, "napi_create_uint32"); LOAD(make_bool, "napi_get_boolean"); LOAD(make_string, "napi_create_string_utf16");
   LOAD(make_buffer, "napi_create_arraybuffer"); LOAD(make_function, "napi_create_function"); LOAD(set_named, "napi_set_named_property");
-  const struct { const char *name; napi_callback fn; } list[] = { { "isDown", is_down }, { "capsLock", caps_lock }, { "layout", layout }, { "scanToKey", scan_to_key }, { "frontPath", front_path }, { "typeUnits", type_units },
+  const struct { const char *name; napi_callback fn; } list[] = { { "isDown", is_down }, { "capsLock", caps_lock }, { "layout", layout }, { "scanToKey", scan_to_key }, { "frontName", front_name }, { "processes", processes }, { "typeUnits", type_units },
     { "audioStart", audio_start }, { "audioStop", audio_stop }, { "audioRead", audio_read }, { "audioStatus", audio_status }, { "audioFault", audio_fault }, { "audioRate", audio_hz }, { "audioOutputs", audio_outputs } };
   InitializeCriticalSection(&audio_lock);
   for (size_t i = 0; i < sizeof list / sizeof *list; i++) {

@@ -68,11 +68,14 @@ export function effectParams({ mode, color = [255, 255, 255], period = 5000, bri
 export class GamingMouse {
   constructor(device, { timeout = 600 } = {}) {
     this.device = device; this.timeout = timeout; this.queue = Promise.resolve(); this.waiting = null; this.index = {};
+    this.onLevel = null; // DPI-fokozat váltása az egér gombjával
     this.onReport = (e) => {
       const w = this.waiting;
-      if (!w || (e.reportId !== LONG && e.reportId !== SHORT)) return;
+      if (e.reportId !== LONG && e.reportId !== SHORT) return;
       const b = new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength);
       if (b[0] !== WIRED) return;
+      if (this.index.memory && b[1] === this.index.memory && b[2] === 0x10) { this.onLevel?.(b[3]); return; }
+      if (!w) return;
       if (b[1] === 0xff && b[2] === w.feature && b[3] === w.call) w.done({ error: b[4] });
       else if (b[1] === w.feature && b[2] === w.call) w.done({ data: b.slice(3) });
     };
