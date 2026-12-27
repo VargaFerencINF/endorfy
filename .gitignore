@@ -1,0 +1,13 @@
+# Titkok
+.env
+.env.*
+!.env.example
+
+# Függőségek, build
+node_modules/
+dist/
+
+# Rendszerfájlok, naplók
+.DS_Store
+Thumbs.db
+*.log
