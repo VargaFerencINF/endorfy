@@ -25,7 +25,7 @@ export class FakeMouse extends EventTarget {
     setTimeout(() => { const e = new Event('inputreport'); e.reportId = 0x11; e.data = new DataView(out.buffer); this.dispatchEvent(e); }, 0);
   }
   // Működik-e a két fő gomb, ahogy az igazi egéren?
-  get clicks() { const b = this.sectors.get(this.active), n = this.size; if (this.mode !== 1) return this.mapping[0] === 1 && this.mapping[1] === 2; if (this.sectors.get(0)[2] !== 1) return false; return crc16(b, n - 2) === ((b[n - 2] << 8) | b[n - 1]) && [1, 2].every((bit) => [0, 1, 2, 3, 4, 5].some((i) => b[32 + i * 4] === 0x80 && b[33 + i * 4] === 1 && b[35 + i * 4] === bit)); }
+  get clicks() { const b = this.sectors.get(this.active), n = this.size; if (this.mode !== 1) return this.mapping[0] === 1 && this.mapping[1] === 2; const dir = this.sectors.get(0); if (dir[2] !== 1 || crc16(dir, n - 2) !== ((dir[n - 2] << 8) | dir[n - 1])) return false; return crc16(b, n - 2) === ((b[n - 2] << 8) | b[n - 1]) && [1, 2].every((bit) => [0, 1, 2, 3, 4, 5].some((i) => b[32 + i * 4] === 0x80 && b[33 + i * 4] === 1 && b[35 + i * 4] === bit)); }
   // A DPI gomb megnyomása: magától jelzi, melyik fokozat él
   pressDpi(level) { this.level = level; const out = new Uint8Array(19); out.set([0xff, this.features[0x8100], 0x10, level]); const e = new Event('inputreport'); e.reportId = 0x11; e.data = new DataView(out.buffer); this.dispatchEvent(e); }
   // Ahogy a G HUB hagyja, ha leállítják: szoftveres mód, elnémított gombok

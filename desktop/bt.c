@@ -95,29 +95,51 @@ static napi_value bt_devices(napi_env env, napi_callback_info info) {
   return result(env);
 }
 
-/* ---------- Párosítás a Windows ablakai nélkül ---------- */
+/* ---------- Párosítás a Windows ablakai nélkül ----------
+   Külön szálon fut, mert a billentyűzeteknél közben ki kell írni a beírandó kódot. */
+static volatile LONG pair_busy, pair_code, pair_key = -1; // pair_key: a beírandó kód, -1: nincs
+static wchar_t pair_address[32];
 static BOOL CALLBACK answer(LPVOID unused, PBLUETOOTH_AUTHENTICATION_CALLBACK_PARAMS p) {
   (void)unused;
   BLUETOOTH_AUTHENTICATE_RESPONSE r; ZeroMemory(&r, sizeof r);
   r.bthAddressRemote = p->deviceInfo.Address; r.authMethod = p->authenticationMethod;
-  if (p->authenticationMethod == BLUETOOTH_AUTHENTICATION_METHOD_LEGACY) { CopyMemory(r.pinInfo.pin, "0000", 4); r.pinInfo.pinLength = 4; } // a régi fejhallgatók szokásos kódja
-  else if (p->authenticationMethod == BLUETOOTH_AUTHENTICATION_METHOD_NUMERIC_COMPARISON) r.numericCompInfo.NumericValue = p->Numeric_Value;
-  else r.passkeyInfo.passkey = p->Passkey;
+  bool keyboard = ((p->deviceInfo.ulClassofDevice >> 8) & 31) == 5 && (p->deviceInfo.ulClassofDevice & 0x40);
+  if (p->authenticationMethod == BLUETOOTH_AUTHENTICATION_METHOD_LEGACY) {
+    unsigned pin = 0; char digits[8]; // billentyűzeten be kell írni, minden másnál a szokásos 0000
+    if (keyboard) { LARGE_INTEGER c; QueryPerformanceCounter(&c); pin = 1000 + (unsigned)((c.QuadPart ^ GetTickCount64()) % 9000); InterlockedExchange(&pair_key, (LONG)pin); }
+    snprintf(digits, sizeof digits, "%04u", pin); CopyMemory(r.pinInfo.pin, digits, 4); r.pinInfo.pinLength = 4;
+  } else if (p->authenticationMethod == BLUETOOTH_AUTHENTICATION_METHOD_NUMERIC_COMPARISON) r.numericCompInfo.NumericValue = p->Numeric_Value;
+  else { r.passkeyInfo.passkey = p->Passkey; if (p->authenticationMethod == BLUETOOTH_AUTHENTICATION_METHOD_PASSKEY_NOTIFICATION) InterlockedExchange(&pair_key, (LONG)p->Passkey); }
   BluetoothSendAuthenticationResponseEx(NULL, &r);
   return TRUE;
 }
-static napi_value bt_pair(napi_env env, napi_callback_info info) {
-  wchar_t address[32]; args(env, info, address, 32, NULL, NULL);
-  HANDLE h = radio(); BLUETOOTH_DEVICE_INFO d; HBLUETOOTH_AUTHENTICATION_REGISTRATION reg = NULL;
-  if (!h) return number(env, ERROR_NOT_READY);
-  device(h, address, &d); // ismeretlen eszköznél is elég a cím
-  if (d.fAuthenticated) { CloseHandle(h); return number(env, 0); }
-  HRESULT hr = BluetoothRegisterForAuthenticationEx(&d, &reg, answer, NULL);
-  if (hr == ERROR_SUCCESS) hr = BluetoothAuthenticateDeviceEx(NULL, h, &d, NULL, MITMProtectionNotRequiredGeneralBonding);
-  if (reg) BluetoothUnregisterAuthentication(reg);
-  CloseHandle(h);
-  return number(env, (uint32_t)(HRESULT_FACILITY(hr) == FACILITY_WIN32 ? HRESULT_CODE(hr) : hr));
+static DWORD WINAPI pair_thread(LPVOID unused) {
+  (void)unused;
+  HANDLE h = radio(); BLUETOOTH_DEVICE_INFO d; HBLUETOOTH_AUTHENTICATION_REGISTRATION reg = NULL; HRESULT hr = ERROR_NOT_READY;
+  if (h) {
+    device(h, pair_address, &d); // ismeretlen eszköznél is elég a cím
+    hr = ERROR_SUCCESS;
+    if (!d.fAuthenticated) {
+      hr = BluetoothRegisterForAuthenticationEx(&d, &reg, answer, NULL);
+      if (hr == ERROR_SUCCESS) hr = BluetoothAuthenticateDeviceEx(NULL, h, &d, NULL, MITMProtectionNotRequiredGeneralBonding);
+      if (reg) BluetoothUnregisterAuthentication(reg);
+    }
+    CloseHandle(h);
+  }
+  InterlockedExchange(&pair_code, HRESULT_FACILITY(hr) == FACILITY_WIN32 ? HRESULT_CODE(hr) : hr);
+  InterlockedExchange(&pair_busy, 0);
+  return 0;
 }
+static napi_value bt_pair(napi_env env, napi_callback_info info) {
+  if (InterlockedCompareExchange(&pair_busy, 1, 0)) return number(env, ERROR_BUSY);
+  args(env, info, pair_address, 32, NULL, NULL); pair_key = -1; pair_code = 0;
+  HANDLE t = CreateThread(NULL, 0, pair_thread, NULL, 0, NULL);
+  if (!t) { pair_busy = 0; return number(env, GetLastError()); }
+  CloseHandle(t);
+  return number(env, 0);
+}
+// Fut-e még, az eredmény kódja, és a beírandó kód
+static napi_value bt_pair_state(napi_env env, napi_callback_info info) { (void)info; reset(); put(L"%ld\t%lu\t%ld", pair_busy, (unsigned long)pair_code, pair_key); return result(env); }
 static napi_value bt_service(napi_env env, napi_callback_info info) {
   wchar_t address[32]; uint32_t which = 0, on = 0; args(env, info, address, 32, &which, &on);
   HANDLE h = radio(); BLUETOOTH_DEVICE_INFO d; DWORD code = ERROR_NOT_READY;
@@ -151,12 +173,14 @@ static napi_value bt_nodes(napi_env env, napi_callback_info info) {
 }
 
 /* ---------- Hang ---------- */
-static bool bluetooth_control(IMMDeviceEnumerator *all, IMMDevice *dev, IKsControl **out, bool *is_bt) {
+static bool holds(const wchar_t *s, const wchar_t *part) { size_t n = lstrlenW(part); for (; *s; s++) if (!_wcsnicmp(s, part, n)) return true; return false; }
+// is_bt: 0 nem bluetoothos, 1 zene (A2DP), 2 kihangosító (telefonos minőség)
+static bool bluetooth_control(IMMDeviceEnumerator *all, IMMDevice *dev, IKsControl **out, int *is_bt) {
   IDeviceTopology *t = NULL, *t2 = NULL; IConnector *c = NULL, *other = NULL; IPart *part = NULL; LPWSTR id = NULL; IMMDevice *filter = NULL;
-  *is_bt = false;
+  *is_bt = 0;
   if (SUCCEEDED(IMMDevice_Activate(dev, &kTopology, CLSCTX_ALL, NULL, (void **)&t)) && SUCCEEDED(IDeviceTopology_GetConnector(t, 0, &c)) && SUCCEEDED(IConnector_GetConnectedTo(c, &other)) && other
       && SUCCEEDED(IConnector_QueryInterface(other, &kPart, (void **)&part)) && SUCCEEDED(IPart_GetTopologyObjects(part, &t2)) && SUCCEEDED(IDeviceTopology_GetDeviceId(t2, &id)) && id) {
-    *is_bt = _wcsnicmp(id, L"{2}.\\\\?\\bth", 11) == 0;
+    if (_wcsnicmp(id, L"{2}.\\\\?\\bth", 11) == 0) *is_bt = holds(id, L"bthhfenum") || holds(id, L"0000111e") || holds(id, L"00001108") ? 2 : 1;
     if (*is_bt && out && SUCCEEDED(IMMDeviceEnumerator_GetDevice(all, id, &filter))) IMMDevice_Activate(filter, &kKsControl, CLSCTX_ALL, NULL, (void **)out);
   }
   if (filter) IMMDevice_Release(filter);
@@ -166,14 +190,14 @@ static bool bluetooth_control(IMMDeviceEnumerator *all, IMMDevice *dev, IKsContr
   if (other) IConnector_Release(other);
   if (c) IConnector_Release(c);
   if (t) IDeviceTopology_Release(t);
-  return *is_bt;
+  return *is_bt != 0;
 }
 static IMMDeviceEnumerator *enumerator(void) {
   IMMDeviceEnumerator *all = NULL;
   CoInitializeEx(NULL, COINIT_MULTITHREADED);
   return SUCCEEDED(CoCreateInstance(&CLSID_MMDeviceEnumerator, NULL, CLSCTX_ALL, &IID_IMMDeviceEnumerator, (void **)&all)) ? all : NULL;
 }
-// Hangvégpontok: azonosító, irány (0 kimenet, 1 mikrofon), állapot (1 él, 8 nincs csatlakoztatva), bluetoothos-e, alapértelmezett-e, tároló, név
+// Hangvégpontok: azonosító, irány (0 kimenet, 1 mikrofon), állapot (1 él, 8 nincs csatlakoztatva), fajta (0 más, 1 bluetoothos zene, 2 kihangosító), alapértelmezett-e, tároló, név
 static napi_value bt_endpoints(napi_env env, napi_callback_info info) {
   (void)info; reset();
   IMMDeviceEnumerator *all = enumerator(); if (!all) return result(env);
@@ -182,7 +206,7 @@ static napi_value bt_endpoints(napi_env env, napi_callback_info info) {
     if (SUCCEEDED(IMMDeviceEnumerator_GetDefaultAudioEndpoint(all, flow ? eCapture : eRender, eConsole, &main))) IMMDevice_GetId(main, &main_id);
     if (SUCCEEDED(IMMDeviceEnumerator_EnumAudioEndpoints(all, flow ? eCapture : eRender, DEVICE_STATE_ACTIVE | DEVICE_STATE_UNPLUGGED, &list))) IMMDeviceCollection_GetCount(list, &count);
     for (UINT i = 0; i < count && i < 64; i++) {
-      IMMDevice *dev = NULL; LPWSTR id = NULL; DWORD state = 0; IPropertyStore *props = NULL; PROPVARIANT name, box; wchar_t guid[64] = L""; bool bt = false;
+      IMMDevice *dev = NULL; LPWSTR id = NULL; DWORD state = 0; IPropertyStore *props = NULL; PROPVARIANT name, box; wchar_t guid[64] = L""; int bt = 0;
       PropVariantInit(&name); PropVariantInit(&box);
       if (SUCCEEDED(IMMDeviceCollection_Item(list, i, &dev)) && SUCCEEDED(IMMDevice_GetId(dev, &id))) {
         IMMDevice_GetState(dev, &state);
@@ -206,7 +230,7 @@ static napi_value bt_endpoints(napi_env env, napi_callback_info info) {
 // A hangmeghajtó egyszeri csatlakoztató (1) vagy leválasztó (0) kérése egy végponton
 static napi_value bt_link(napi_env env, napi_callback_info info) {
   wchar_t id[512]; uint32_t on = 0; args(env, info, id, 512, &on, NULL);
-  IMMDeviceEnumerator *all = enumerator(); IMMDevice *dev = NULL; IKsControl *ks = NULL; bool bt = false; HRESULT hr = E_FAIL;
+  IMMDeviceEnumerator *all = enumerator(); IMMDevice *dev = NULL; IKsControl *ks = NULL; int bt = 0; HRESULT hr = E_FAIL;
   if (all && SUCCEEDED(hr = IMMDeviceEnumerator_GetDevice(all, id, &dev))) {
     hr = E_NOTIMPL;
     if (bluetooth_control(all, dev, &ks, &bt) && ks) {
@@ -226,7 +250,7 @@ static napi_value bt_default(napi_env env, napi_callback_info info) {
   static const GUID cls = { 0x870af99c, 0x171d, 0x4f9e, { 0xaf, 0x0d, 0xe6, 0x3d, 0xf4, 0x0c, 0x2b, 0xc9 } }, iid = { 0xf8679f50, 0x850a, 0x41cf, { 0x9c, 0x72, 0x43, 0x0f, 0x29, 0x02, 0x90, 0xc8 } };
   wchar_t id[512]; args(env, info, id, 512, NULL, NULL);
   Policy *p = NULL; HRESULT hr; CoInitializeEx(NULL, COINIT_MULTITHREADED);
-  if (SUCCEEDED(hr = CoCreateInstance(&cls, NULL, CLSCTX_ALL, &iid, (void **)&p))) { hr = p->lpVtbl->SetDefaultEndpoint(p, id, eConsole); p->lpVtbl->SetDefaultEndpoint(p, id, eMultimedia); p->lpVtbl->SetDefaultEndpoint(p, id, eCommunications); p->lpVtbl->Release(p); }
+  if (SUCCEEDED(hr = CoCreateInstance(&cls, NULL, CLSCTX_ALL, &iid, (void **)&p))) { hr = p->lpVtbl->SetDefaultEndpoint(p, id, eConsole); p->lpVtbl->SetDefaultEndpoint(p, id, eMultimedia); /* a hívásokhoz választott eszközt nem bántja */ p->lpVtbl->Release(p); }
   CoUninitialize();
   return number(env, (uint32_t)hr);
 }
@@ -281,7 +305,7 @@ __declspec(dllexport) napi_value napi_register_module_v1(napi_env env, napi_valu
   HMODULE host = GetModuleHandleW(NULL);
   LOAD(get_cb_info, "napi_get_cb_info"); LOAD(get_uint32, "napi_get_value_uint32"); LOAD(get_string, "napi_get_value_string_utf16");
   LOAD(make_uint32, "napi_create_uint32"); LOAD(make_string, "napi_create_string_utf16"); LOAD(make_function, "napi_create_function"); LOAD(set_named, "napi_set_named_property");
-  const struct { const char *name; napi_callback fn; } list[] = { { "radio", bt_radio }, { "devices", bt_devices }, { "pair", bt_pair }, { "service", bt_service }, { "remove", bt_remove }, { "nodes", bt_nodes }, { "endpoints", bt_endpoints }, { "link", bt_link }, { "setDefault", bt_default }, { "winService", bt_winservice }, { "power", bt_power } };
+  const struct { const char *name; napi_callback fn; } list[] = { { "radio", bt_radio }, { "devices", bt_devices }, { "pair", bt_pair }, { "pairState", bt_pair_state }, { "service", bt_service }, { "remove", bt_remove }, { "nodes", bt_nodes }, { "endpoints", bt_endpoints }, { "link", bt_link }, { "setDefault", bt_default }, { "winService", bt_winservice }, { "power", bt_power } };
   for (size_t i = 0; i < sizeof list / sizeof *list; i++) { napi_value f = NULL; if (make_function(env, list[i].name, (size_t)-1, list[i].fn, NULL, &f) == 0) set_named(env, exports, list[i].name, f); }
   return exports;
 }

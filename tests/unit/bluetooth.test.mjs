@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import lib from '../../desktop/bluetooth.cjs';
 import { FakeBt } from '../helpers/fake-bt.js';
-const A = 'aabbccddeeff', make = (o, d) => { const f = new FakeBt(o); if (d !== null) f.add(A, d); return [new lib.Bluetooth(f, { sleep: f.sleep, now: f.now }), f]; };
+const A = 'aabbccddeeff', make = (o, d, more = {}) => { const f = new FakeBt(o); if (d !== null) f.add(A, d); return [new lib.Bluetooth(f, { sleep: f.sleep, now: f.now, ...more }), f]; };
 
 test('Bluetooth: csatlakozik, átteszi a hangot, majd leválasztáskor visszaadja', async () => {
   const [b, f] = make(); let d = await b.connect(A); assert.ok(d.ready && d.main); assert.equal(d.battery, 80); assert.equal(d.kind, 'headset'); assert.ok(!f.log.some((l) => l.startsWith('service')), 'a gyors út elég volt');
@@ -34,4 +34,38 @@ test('Bluetooth: a vizsgálat a valódi okot nevezi meg', async () => {
 });
 test('Bluetooth: két egyszerre indított művelet nem keveredik össze', async () => {
   const [b, f] = make({}, { stuck: true }); f.add('112233445566', { name: 'Másik' }); const [x, y] = await Promise.all([b.connect(A), b.connect('112233445566')]); assert.ok(x.ready && y.ready); const mixed = f.log.map((l) => (l.includes('112233') ? 'B' : l.includes(A) ? 'A' : '')).join('').replace(/(.)\1+/g, '$1'); assert.equal(mixed, 'AB'); assert.match(b.lines.join('\n'), /Csatlakozás: Másik/);
+});
+test('Bluetooth, Windows 10: a hang a zenei kimenetre megy, nem a telefonosra', async () => {
+  const [b, f] = make({ split: true }); const d = await b.connect(A); assert.equal(f.def, `zene-${A}`); assert.equal(d.out, `zene-${A}`);
+  const [c, g] = make({ split: true }, { hfLive: true }); assert.equal(c.find(A).ready, false, 'a telefonos kapcsolat még nem zene'); assert.ok((await c.connect(A)).ready); assert.ok(g.log.some((l) => l === `link zene-${A} 1`));
+  // Leválasztáskor a telefonos kimenetről is visszateszi
+  g.def = `hf-${A}`; await c.disconnect(A, 'hangszoro'); assert.equal(g.def, 'hangszoro');
+  // Windows 11: egyetlen kimenet, bármilyen fajtának mutatkozik
+  const [e] = make({ split: true }, { services: 2, live: true }, { unified: true }); assert.equal(e.find(A).ready, true);
+});
+test('Bluetooth: ami félbeszakadt, azt a következő indulás visszakapcsolja', async () => {
+  let kept = {}; const store = { read: () => structuredClone(kept), write: (o) => { kept = o; } };
+  const f = new FakeBt(); f.add(A, { stuck: true }); let die; const dead = new Promise((_, no) => { die = no; });
+  const sleep = async (ms) => { if (ms === 1200) { await new Promise(() => {}); } await f.sleep(ms); }; void die; void dead;
+  const first = new lib.Bluetooth(f, { sleep, now: f.now, store }); first.connect(A).catch(() => {}); for (let i = 0; i < 400; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 20));
+  assert.equal(f.devs.get(A).services, 0, 'itt lőtték le'); assert.deepEqual(kept, { [A]: [0, 1] });
+  const next = new lib.Bluetooth(f, { sleep: f.sleep, now: f.now, store }); await next.restore(); assert.equal(f.devs.get(A).services, 3); assert.deepEqual(kept, {});
+});
+test('Bluetooth: kilépéskor nem vár tovább, de mindent visszakapcsol', async () => {
+  const f = new FakeBt(); f.add(A, { stuck: true, wake: false }); let hang; const sleep = (ms) => (ms === 1200 ? new Promise((r) => { hang = r; }) : f.sleep(ms));
+  const b = new lib.Bluetooth(f, { sleep, now: f.now }), run = b.connect(A).catch((e) => e); while (!hang) await new Promise((r) => setTimeout(r, 1)); assert.equal(f.devs.get(A).services, 0); b.abort(); await run; assert.equal(f.devs.get(A).services, 3);
+});
+test('Bluetooth: ha a Windows elsőre nem kapcsolja vissza, újra kéri; ha végleg nem, megmondja, és később pótolja', async () => {
+  let [b, f] = make({}, { stuck: true }); f.fails = 2; assert.ok((await b.connect(A)).ready); assert.equal(f.devs.get(A).services, 3);
+  [b, f] = make({}, { stuck: true }); f.fails = 99; await assert.rejects(b.connect(A), /nem engedte visszakapcsolni/); f.fails = 0; assert.ok((await b.connect(A)).calls); assert.equal(f.devs.get(A).services, 3);
+  [b, f] = make(); f.fails = 99; await assert.rejects(b.repair(A), /nem engedte/);
+});
+test('Bluetooth: háttérben csak kér, a szolgáltatásokhoz nem nyúl', async () => {
+  const [b, f] = make({}, { range: false }); await assert.rejects(b.connect(A, { gentle: true })); assert.ok(!f.log.some((l) => l.startsWith('service'))); assert.ok(f.time < 20000);
+});
+test('Bluetooth: leválasztáskor a máshol szóló hang a helyén marad', async () => { const [b, f] = make(); await b.connect(A); f.def = 'hdmi'; await b.disconnect(A, 'hangszoro'); assert.equal(f.def, 'hdmi'); });
+test('Bluetooth: a párosítás sikere és a csatlakozás hibája külön látszik, a kódot kiírja, az „már úgy van” nem hiba', async () => {
+  const [b] = make({}, { paired: false, pairable: true, range: false }); const d = await b.pair(A); assert.ok(d.paired && /nem válaszol/.test(d.failed));
+  const codes = [], [k, g] = make({}, { paired: false, pairable: true, cls: 0x540 }, { onCode: (c) => codes.push(c) }); g.key = 42; await k.pair(A); g.key = 123456; assert.deepEqual(codes, ['0042']);
+  const [s, h] = make(); h.strict = true; assert.equal((await s.calls(A, true)).calls, true);
 });

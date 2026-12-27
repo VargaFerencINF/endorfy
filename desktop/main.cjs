@@ -39,13 +39,16 @@ function cpuLoad() {
 }
 // Védett játék mellett a program nem figyel billentyűt és egeret, nem ír be szöveget, és nem nézi a képernyőt.
 // Nem rejtőzik: tényleg abbahagyja, amit egy csalásvédelem félreérthetne.
-let safe = null, safeSet = { mode: 'auto', apps: [] }, wanted = {}, running = false, cleaned = false;
+let safe = null, safeSet = { mode: 'auto', apps: [] }, wanted = {}, running = false, cleaned = false, playing = null;
 function checkSafe() {
   let names = [];
   try { names = win32 ? win32.processes() : []; } catch (e) { console.error(e); }
   // Üres lista sosem valódi: ha a lekérdezés nem sikerült, marad az előző állapot
   if (names.length) running = names.some((n) => n.toLowerCase() === 'worldoftanks.exe');
-  const next = safeSet.mode === 'always' ? 'mindig' : names.length ? games.protectedGame(names, safeSet.apps) : win32 && safe !== 'mindig' ? safe : null;
+  // A játék indulása külön jelzés: akkor is kell, ha a védett mód állandóan be van kapcsolva
+  const game = names.length ? games.protectedGame(names, safeSet.apps) : playing;
+  if (game !== playing) { playing = game; send('playing', playing); }
+  const next = safeSet.mode === 'always' ? 'mindig' : names.length ? game : win32 && safe !== 'mindig' ? safe : null;
   if (next === safe) return;
   safe = next;
   if (safe) closeOsd();
@@ -107,7 +110,7 @@ function createWindow(hidden) {
   for (const e of ['resize', 'move', 'maximize', 'unmaximize']) win.on(e, keepBounds);
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
-  win.webContents.on('render-process-gone', () => { every('audio', false); win32?.audio.stop(); if (quitting) app.exit(0); else win.reload(); });
+  win.webContents.on('render-process-gone', () => { every('audio', false); win32?.audio.stop(); if (quitting) leave(); else win.reload(); });
   win.once('ready-to-show', () => { if (!hidden) win.show(); });
   // Az ablak sosem szűnik meg magától: előbb a felület befejezi az írást, és visszaadja a fényeket
   win.on('close', (e) => { e.preventDefault(); if (!quitting) { if (prefs.keepRunning && tray) win.hide(); else app.quit(); } });
@@ -122,13 +125,22 @@ function panicStart() {
   if (panicking) return false;
   panicking = quitting = true;
   globalShortcut.unregisterAll();
-  setTimeout(() => app.exit(0), 40000);
+  setTimeout(leave, 32000);
   return true;
 }
 function panic() { if (panicStart()) send('panic'); }
 ipcMain.on('panic-start', panicStart);
 // A felület jelzi, ha végzett; ez indításkori (--reset) és gombos visszaállításnál is kiléptet
-ipcMain.on('quit-ready', () => app.exit(0));
+ipcMain.on('quit-ready', () => leave());
+// Kilépés előtt a Bluetooth még visszakapcsolja, amit átmenetileg kikapcsolt; legfeljebb 8 másodpercig vár rá
+let leaving = false;
+function leave() {
+  if (leaving) return;
+  leaving = true;
+  if (!btHost || !btWaiting.size) { app.exit(0); return; }
+  btHost.postMessage({ cmd: 'abort' });
+  const end = Date.now() + 8000, timer = setInterval(() => { if (btWaiting.size && Date.now() < end) return; clearInterval(timer); app.exit(0); }, 50);
+}
 app.on('second-instance', (_, args) => { if (args.includes('--reset')) panic(); else if (args.includes('--quit')) app.quit(); else if (win) show(); });
 app.on('window-all-closed', () => app.quit());
 // Kilépéskor a felület még visszaadja a fényeket a billentyűzetnek.
@@ -138,8 +150,7 @@ app.on('before-quit', (e) => {
   if (quitting) return; // már folyamatban van, a felület kiléptet
   quitting = true;
   globalShortcut.unregisterAll();
-  const finish = () => app.exit(0);
-  setTimeout(finish, 15000);
+  setTimeout(leave, 15000);
   send('quit');
 });
 
@@ -148,10 +159,16 @@ function markShortcut() {
   const link = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Arclight.lnk');
   try { if (fs.existsSync(link) && shell.readShortcutLink(link).appUserModelId !== 'hu.arclight.app') shell.writeShortcutLink(link, 'update', { target: process.execPath, appUserModelId: 'hu.arclight.app' }); } catch (e) { console.error('Parancsikon:', e.message); }
 }
+// Ha a Feladatkezelőben kapcsolták ki az indítást, az a döntés marad érvényben. A bejegyzést csak akkor pótolja, ha hiányzik.
+function checkAutostart() {
+  if (!prefs.autostart) return;
+  const mine = app.getLoginItemSettings({ args: ['--hidden'] }), item = mine.launchItems?.find((i) => i.name === 'hu.arclight.app');
+  if (item && item.enabled === false) { prefs.autostart = false; try { fs.writeFileSync(prefsFile(), JSON.stringify(prefs)); } catch { /* legközelebb újra */ } } else if (!mine.openAtLogin) app.setLoginItemSettings({ openAtLogin: true, args: ['--hidden'] });
+}
 app.whenReady().then(() => {
   loadPrefs();
   nativeTheme.themeSource = 'dark';
-  if (process.platform === 'win32') { markShortcut(); if (prefs.autostart) app.setLoginItemSettings({ openAtLogin: true, args: ['--hidden'] }); }
+  if (process.platform === 'win32') { markShortcut(); checkAutostart(); }
   const ses = session.defaultSession, ours = (d) => d?.vendorId === VENDOR_ID || (d?.vendorId === 0x046d && [0xc092, 0xc09d].includes(d.productId)); // billentyűzet, illetve G102/G203 egér
   ses.setPermissionCheckHandler((_, permission) => ['hid', 'media', 'clipboard-sanitized-write', 'notifications'].includes(permission));
   ses.setPermissionRequestHandler((_, permission, done) => done(['media', 'display-capture', 'clipboard-sanitized-write', 'notifications'].includes(permission)));
@@ -174,7 +191,9 @@ app.whenReady().then(() => {
   } catch (e) { tray = null; console.error('Nincs tálcaikon:', e); }
   globalShortcut.register(PANIC, panic);
   createWindow((process.argv.includes('--hidden') || process.argv.includes('--reset')) && !!tray);
-  if (process.argv.includes('--reset')) setTimeout(() => app.exit(0), 45000);
+  if (process.argv.includes('--reset')) setTimeout(leave, 45000);
+  // Félbemaradt Bluetooth-javítás pótlása
+  if (process.platform === 'win32' && fs.existsSync(btFile())) setTimeout(() => btCall('restore', []), 4000);
 });
 
 /* ---------- Kérések a felülettől ---------- */
@@ -231,10 +250,12 @@ handle('game-setup', async ({ game, on }) => {
 handle('type', (text) => { if (safe) throw new Error('Védett játék fut, ezért most nem írok be szöveget.'); if (!win32) throw new Error('Szöveget csak Windowson tud beírni.'); return win32.typeText(String(text).slice(0, 5000), () => !!safe); });
 // Rövid felirat a képernyő sarkában profil-, DPI- vagy fényváltáskor. Csak arra a másfél másodpercre létezik az ablak,
 // kattintani nem lehet rá, és védett játék közben nem jelenik meg: az áttetsző felső ablakokat a csalásvédelmek figyelik.
-let osd = null, osdTimer = null;
+let osd = null, osdTimer = null, osdNext = null;
 const closeOsd = () => { clearTimeout(osdTimer); if (osd && !osd.isDestroyed()) osd.destroy(); osd = null; };
 async function showOsd(d) {
   if (safe) { closeOsd(); return false; }
+  osdNext = d;
+  if (osd && !osd.ready) return true; // még töltődik: ha kész, úgyis a legutóbbit mutatja
   const W = 340, H = 104, area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea, gap = 14;
   const x = d.place?.endsWith('right') ? area.x + area.width - W - gap : d.place?.endsWith('left') ? area.x + gap : area.x + Math.round((area.width - W) / 2), y = d.place?.startsWith('top') ? area.y + gap : area.y + area.height - H - gap;
   clearTimeout(osdTimer);
@@ -244,6 +265,8 @@ async function showOsd(d) {
     const mine = osd; mine.on('closed', () => { if (osd === mine) osd = null; });
     try { await mine.loadFile(path.join(__dirname, 'osd.html')); } catch { return false; }
     if (osd !== mine || safe) { if (!mine.isDestroyed()) mine.destroy(); return false; }
+    mine.ready = true;
+    if (osdNext !== d) return showOsd(osdNext);
   }
   osd.setBounds({ x, y, width: W, height: H }); osd.showInactive();
   osd.webContents.executeJavaScript(`show(${JSON.stringify(d)})`).catch(() => {});
@@ -265,7 +288,11 @@ handle('update', async () => {
   try {
     const file = await updater.download({ current: app.getVersion(), fetch: (url, o) => net.fetch(url, { ...o, credentials: 'omit' }), dir: path.join(app.getPath('temp'), 'arclight-frissites'), progress: (x) => send('update', x) });
     // Csendben telepít, majd újraindítja a programot; addig ez szabályosan kilép, és visszaadja a fényeket
-    spawn(file, ['/S', '/RUN'], { detached: true, stdio: 'ignore' }).unref();
+    await new Promise((ok, no) => {
+      let child; const failed = (e) => no(new Error(`A letöltött telepítőt nem sikerült elindítani (${e.code ?? e.message}). Lehet, hogy a vírusirtó megfogta. Próbáld újra, vagy töltsd le a GitHubról.`));
+      try { child = spawn(file, ['/S', '/RUN'], { detached: true, stdio: 'ignore' }); } catch (e) { failed(e); return; }
+      child.once('error', failed); child.once('spawn', () => { child.unref(); ok(); });
+    });
     setTimeout(() => app.quit(), 400);
   } finally { updating = false; }
 });
@@ -286,17 +313,20 @@ handle('hub-close', () => new Promise((done) => { if (process.platform !== 'win3
 handle('mic', (want) => (win32 ? win32.mic([1, 2].includes(want) ? want : 0) : 2));
 // A Bluetooth külön folyamatban él. Ha egy illesztőprogram nem válaszol, ezt a folyamatot cseréli le, a program megy tovább.
 let btHost = null, btNext = 0;
-const btWaiting = new Map(), BT_LIMIT = new Map([['snapshot', 20000], ['log', 5000], ['output', 10000], ['search', 45000]]);
+const btWaiting = new Map(), BT_LIMIT = new Map([['snapshot', 20000], ['log', 5000], ['output', 10000], ['search', 45000], ['repair', 180000], ['pair', 240000]]), btFile = () => path.join(app.getPath('userData'), 'bluetooth-vissza.json');
 function btStop(text) { const p = btHost; btHost = null; p?.kill(); for (const [id, w] of btWaiting) { clearTimeout(w.timer); btWaiting.delete(id); w.done({ error: text }); } }
 function btCall(cmd, args) {
+  if (quitting) return Promise.resolve({ error: 'A program épp kilép.' });
   if (!btHost) {
-    const host = btHost = utilityProcess.fork(path.join(__dirname, 'bt-host.cjs'), [], { serviceName: 'Arclight Bluetooth', stdio: 'ignore' });
-    host.on('message', ({ id, ...reply }) => { const w = btWaiting.get(id); if (w) { clearTimeout(w.timer); btWaiting.delete(id); w.done(reply); } });
+    const host = btHost = utilityProcess.fork(path.join(__dirname, 'bt-host.cjs'), [btFile()], { serviceName: 'Arclight Bluetooth', stdio: 'ignore' });
+    host.on('message', ({ id, ...reply }) => { if (reply.code) { send('bt-code', reply.code); return; } const w = btWaiting.get(id); if (w) { clearTimeout(w.timer); btWaiting.delete(id); w.done(reply); } });
     host.on('exit', () => { if (btHost === host) btStop('A Bluetooth-modul leállt, újraindítom. Próbáld újra.'); });
   }
   return new Promise((done) => {
-    const id = ++btNext, timer = setTimeout(() => btStop('A Bluetooth-illesztőprogram nem válaszol. A modult újraindítottam, próbáld újra.'), BT_LIMIT.get(cmd) ?? 120000);
-    btWaiting.set(id, { done, timer }); btHost.postMessage({ id, cmd, args });
+    const id = ++btNext, limit = BT_LIMIT.get(cmd) ?? 120000, job = { done };
+    // Ha egy korábbi művelet még dolgozik, ez csak a sorára vár: olyankor nem számít lefagyásnak
+    const late = () => { if ([...btWaiting.keys()].some((x) => x < id)) job.timer = setTimeout(late, limit); else btStop('A Bluetooth-illesztőprogram nem válaszol. A modult újraindítottam, próbáld újra.'); };
+    job.timer = setTimeout(late, limit); btWaiting.set(id, job); btHost.postMessage({ id, cmd, args });
   });
 }
 handle('bt', ({ cmd, args }) => {

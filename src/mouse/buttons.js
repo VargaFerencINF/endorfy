@@ -7,6 +7,7 @@ export const SPECIAL = [['DPI: következő fokozat', 5], ['DPI: feljebb', 3], ['
 
 export function decodeButton([type, sub, a, b]) {
   if (type === 0x80 && sub === 1) return { type: 'click', bit: (a << 8) | b };
+  if (type === 0x80 && sub === 2 && !b && a) { const top = 31 - Math.clz32(a); return { type: 'key', mods: a & ~(1 << top), usage: 0xe0 + top }; } // csak módosító: a neve is az legyen
   if (type === 0x80 && sub === 2) return { type: 'key', mods: a, usage: b };
   if (type === 0x80 && sub === 3) return { type: 'raw', code: [0x30, b, a] };
   if (type === 0x90) return { type: 'special', code: sub };

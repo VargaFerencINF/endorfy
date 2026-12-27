@@ -131,7 +131,8 @@ FunctionEnd
     ${If} ${FileExists} "${FOLDER}\resources\app\updater.cjs"
       nsExec::Exec '"${FOLDER}\${EXE}" --quit'
       Pop $0
-      ${For} $2 1 16
+      ; Tovább vár, mint a program saját korlátja: egy lassú mentést nem szakíthat félbe
+      ${For} $2 1 100
         Sleep 500
         nsExec::ExecToStack 'cmd /d /c tasklist /FI "IMAGENAME eq ${EXE}" /NH | find /I "${EXE}"'
         Pop $0

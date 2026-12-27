@@ -8,7 +8,7 @@ import { MOODS, LIVE_EFFECTS } from '../lights/effects.js';
 export const SMART = {
   open: ['Program, fájl vagy mappa megnyitása', 'Indít'], url: ['Weboldal megnyitása', 'Web'], text: ['Szöveg beírása', 'Szöveg'],
   profile: ['Váltás egy profilra', 'Profil'], next: ['Következő profil', 'Prof+'], dark: ['Fények le- és felkapcsolása', 'Fény'],
-  brighter: ['Élő fény világosabb', 'Fény+'], dimmer: ['Élő fény sötétebb', 'Fény-'], surprise: ['Meglepetés hangulat', 'Lepj meg'],
+  brighter: ['Fény világosabb', 'Fény+'], dimmer: ['Fény sötétebb', 'Fény-'], surprise: ['Meglepetés hangulat', 'Lepj meg'],
   tank: ['Tanklövés lejátszása', 'Tank'], tank2: ['Tanklövés 2 lejátszása', 'Tank2'], boom: ['Robbanás lejátszása', 'Bumm'], duel: ['Tankpárbaj lejátszása', 'Párbaj'], air: ['Légicsapás lejátszása', 'Légi'],
   mines: ['Aknamező lejátszása', 'Akna'], nuke: ['Atombomba lejátszása', 'Atom'], huey: ['Helikopterek lejátszása', 'Heli'], jungle: ['Dzsungelharc lejátszása', 'Dzsung'], napalm: ['Napalm lejátszása', 'Napalm'],
   headset: ['Fejhallgató be és ki', 'Fejh.'], mic: ['Mikrofon némítása', 'Mik.'],
@@ -50,7 +50,7 @@ export const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMont
 export function createExtras(app) {
   const { state, persist, render } = app;
   const desktop = window.desktop;
-  let tab = 'sound', game = null, gameId = null, timer = null, alarmUntil = 0, seenApps = [], reported = false;
+  let tab = 'sound', game = null, gameId = null, timer = null, alarmUntil = 0, appDraft = '', target = null, seenApps = [], reported = false;
 
   /* ---------- Időzítő ---------- */
   function startTimer(minutes, repeat = false, rest = false) {
@@ -104,14 +104,13 @@ export function createExtras(app) {
   async function runSmart(a) {
     if (!a || a.type !== 'smart') return;
     if (RISKY.includes(a.do) && !a.trusted) { toast('Ez az okos billentyű importált profilból jött. A Kiosztás fülön engedélyezheted.', true); return; }
-    const l = app.profile().live;
     switch (a.do) {
       case 'open': case 'url': await desktop.open(a.value); break;
       case 'text': await desktop.type(a.value); break;
       case 'profile': if (state.profiles.some((p) => p.id === a.value)) app.switchProfile(a.value); else toast('Ez a profil már nem létezik.', true); break;
       case 'next': { const i = state.profiles.findIndex((p) => p.id === state.current); app.switchProfile(state.profiles[(i + 1) % state.profiles.length].id); break; }
       case 'dark': app.setDark(!app.isDark()); break;
-      case 'brighter': case 'dimmer': l.bright = Math.max(10, Math.min(100, l.bright + (a.do === 'brighter' ? 15 : -15))); app.osd('light', 'Fényerő', { value: l.bright }); persist(); render(); break;
+      case 'brighter': case 'dimmer': app.osd('light', 'Fényerő', { value: app.dim(a.do === 'brighter' ? 1 : -1) }); persist(); render(); break;
       case 'tank': case 'tank2': case 'boom': case 'duel': case 'air': case 'mines': case 'nuke': case 'huey': case 'jungle': case 'napalm': playScene(a.do); break;
       case 'headset': await app.headset(); break;
       case 'mic': await app.toggleMic(); break;
@@ -135,7 +134,7 @@ export function createExtras(app) {
       a.do === 'open' && [field({ 'aria-label': 'Elérési út', placeholder: 'C:\\Program Files\\…' }), h('button', { class: 'cap', onclick: async () => { const f = await desktop?.pickFile(); if (f) put({ ...a, value: f, trusted: true }); } }, 'Tallózás')],
       a.do === 'url' && field({ 'aria-label': 'Webcím' }),
       a.do === 'text' && [h('textarea', { rows: 3, maxlength: 2000, 'aria-label': 'Beírandó szöveg', value: a.value ?? '', onchange: (e) => put({ ...a, value: e.target.value }) }), h('p', { class: 'soft' }, 'Bármilyen kiosztással működik, emojikkal is. Jelszót ne tegyél ide: titkosítás nélkül tárolódik.')],
-      a.do === 'profile' && select(a.value, state.profiles.map((p) => [p.id, p.name]), (v) => put({ ...a, value: v }), { 'aria-label': 'Profil' }),
+      a.do === 'profile' && select(a.value, state.profiles.map((p) => [p.id, p.name]), (v) => put({ ...a, value: v }), { 'aria-label': 'Profil', missing: 'Törölt profil, válassz másikat' }),
       a.do === 'timer' && h('label', { class: 'row' }, 'Hány perc', h('input', { type: 'number', min: 1, max: 600, value: a.value, onchange: (e) => put({ ...a, value: String(Math.max(1, Math.min(600, Number(e.target.value) || 25))) }) })),
       RISKY.includes(a.do) && !a.trusted && h('div', { class: 'stack' }, h('p', {}, 'Ez importált profilból jött. Nézd meg, mit csinál, és csak akkor engedélyezd, ha megbízol benne.'), h('button', { class: 'cap', onclick: () => put({ ...a, trusted: true }) }, 'Engedélyezés')),
       a.do === 'headset' && h('p', { class: 'soft' }, state.headset.addr ? `Ezt kapcsolja: ${state.headset.name}. Csatlakozik, és átteszi rá a hangot; ha már azon szól, leválasztja.` : 'Előbb válaszd ki a fejhallgatódat a Bluetooth oldalon.'),
@@ -149,13 +148,13 @@ export function createExtras(app) {
   const check = (label, value, set, disabled = false) => h('input', { type: 'checkbox', 'aria-label': label, checked: value, disabled, onchange: (e) => { set(e.target.checked); persist(); render(); } });
   function autoPanel() {
     const a = state.auto, native = app.native();
-    const name = h('input', { type: 'text', 'aria-label': 'Program neve', placeholder: 'például chrome.exe', list: 'apps', style: 'width:200px' });
-    let target = state.profiles[0].id;
+    const name = h('input', { type: 'text', 'aria-label': 'Program neve', placeholder: 'például chrome.exe', value: appDraft, oninput: (e) => { appDraft = e.target.value; }, list: 'apps', style: 'width:200px' });
+    if (!state.profiles.some((p) => p.id === target)) target = state.profiles[0].id;
     const add = () => {
       let exe = name.value.trim().toLowerCase();
       if (!exe) { toast('Add meg a program nevét, vagy válassz a listából.', true); return; }
       if (!exe.endsWith('.exe')) exe += '.exe';
-      a.rules = [...a.rules.filter((r) => r.app !== exe), { app: exe, profile: target }];
+      a.rules = [...a.rules.filter((r) => r.app !== exe), { app: exe, profile: target }]; appDraft = '';
       persist(); render();
     };
     return [
@@ -166,7 +165,7 @@ export function createExtras(app) {
           a.rules.length > 0 && h('table', { class: 'events' }, h('tbody', {}, a.rules.map((r) => h('tr', {}, h('td', {}, r.app), h('td', {}, state.profiles.find((p) => p.id === r.profile)?.name ?? 'Törölt profil'),
             h('td', {}, h('button', { class: 'quiet', 'aria-label': `${r.app} szabály törlése`, onclick: () => { a.rules = a.rules.filter((x) => x !== r); persist(); render(); } }, 'Törlés')))))),
           h('div', { class: 'row' }, name, h('datalist', { id: 'apps' }, seenApps.map((x) => h('option', { value: x }))), select(target, state.profiles.map((p) => [p.id, p.name]), (v) => { target = v; }, { 'aria-label': 'Profil ehhez a programhoz' }), h('button', { class: 'cap', onclick: add }, 'Hozzáadás')),
-          seenApps.length > 0 && h('div', { class: 'row' }, 'Nemrég használt', seenApps.map((x) => h('button', { class: 'quiet', onclick: () => { name.value = x; } }, x))),
+          seenApps.length > 0 && h('div', { class: 'row' }, 'Nemrég használt', seenApps.map((x) => h('button', { class: 'quiet', onclick: () => { name.value = appDraft = x; } }, x))),
           h('label', { class: 'check' }, check('Kiosztás feltöltése is', a.upload, (v) => { a.upload = v; }), 'A kiosztást is töltse fel váltáskor'),
           h('p', { class: 'soft' }, 'Csak akkor kapcsold be, ha a profilok kiosztása eltér. Minden váltás a billentyűzet memóriájába ír, és egy pillanatra megakasztja a fényeket.')),
         h('div', { class: 'card' }, h('h2', {}, 'Fények'),

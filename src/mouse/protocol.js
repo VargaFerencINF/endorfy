@@ -3,7 +3,7 @@
 export const MOUSE_VENDOR = 0x046d;
 export const MOUSE_PRODUCTS = [0xc092, 0xc09d];
 export const MOUSE_USAGE_PAGE = 0xff00;
-const LONG = 0x11, SHORT = 0x10, WIRED = 0xff, SW_ID = 0x0a;
+const LONG = 0x11, SHORT = 0x10, WIRED = 0xff;
 const FEATURE = { dpi: 0x2201, rate: 0x8060, effects: 0x8071, zones: 0x8081, memory: 0x8100, spy: 0x8110 };
 const ONBOARD = 1;
 
@@ -48,7 +48,7 @@ export const memory = {
   // Gyári gombok és fokozatok, bármi volt is előtte
   setFactory(p, count) {
     [[0x80, 1, 0, 1], [0x80, 1, 0, 2], [0x80, 1, 0, 4], [0x80, 1, 0, 8], [0x80, 1, 0, 16], [0x90, 5, 0, 0]].slice(0, count).forEach((code, i) => memory.setButton(p, i, code));
-    memory.setLevels(p, [400, 800, 1600, 3200], 1, 0); memory.setRate(p, 1);
+    memory.setLevels(p, [400, 800, 1600], 1, 0); memory.setRate(p, 1);
     memory.setLight(p, { mode: 'cycle', period: 5000, brightness: 100 });
   },
 };
@@ -69,7 +69,8 @@ export function effectParams({ mode, color = [255, 255, 255], period = 5000, bri
 
 export class GamingMouse {
   constructor(device, { timeout = 600 } = {}) {
-    this.device = device; this.timeout = timeout; this.queue = Promise.resolve(); this.waiting = null; this.index = {};
+    this.device = device; this.timeout = timeout; this.queue = Promise.resolve(); this.waiting = null; this.index = {}; this.ticket = 0;
+    this.wrote = false; this.raw = null; this.onRepair = null; // írt-e már a memóriába; a javítás előtti nyers tartalom; ezt kapja meg a javítás előtt
     this.onLevel = null; // DPI-fokozat váltása az egér gombjával
     this.onReport = (e) => {
       const w = this.waiting;
@@ -104,12 +105,13 @@ export class GamingMouse {
     this.onboard = (await this.call('memory', 2))[0] === ONBOARD;
     const active = this.onboard ? (await this.call('memory', 4))[1] : 1;
     this.sector = active >= 1 && active <= this.info.profiles ? active : 1;
-    this.directory = await this.#readSector(0);
+    this.directory = await this.#readSure(0, (b) => this.#valid(b));
     const slot = (this.sector - 1) * 4;
     this.used = this.#valid(this.directory) && be(this.directory, slot) === this.sector && this.directory[slot + 2] === 1;
-    const stored = this.used ? await this.#readSector(this.sector) : null;
+    const stored = this.used ? await this.#readSure(this.sector, (b) => this.#valid(b) && memory.sound(b, this.info.buttons)) : null;
     // Sérült a tárolt profil: ilyenkor a gombok nem működnek, amíg valaki ki nem javítja
     this.damaged = !!stored && (!this.#valid(stored) || !memory.sound(stored, this.info.buttons));
+    this.raw = this.damaged || (!this.used && this.directory.some((v) => v !== 0xff)) ? { sector: this.sector, directory: [...this.directory], profile: stored && [...stored] } : null;
     if (stored && !this.damaged) { this.profile = stored; return; }
     this.used = false;
     this.profile = await this.#factoryProfile(stored);
@@ -145,7 +147,7 @@ export class GamingMouse {
   }
   #request(feature, fn, params, once = false) {
     const run = this.queue.then(async () => {
-      const packet = new Uint8Array(19), call = (fn << 4) | SW_ID;
+      const packet = new Uint8Array(19), call = (fn << 4) | (this.ticket = (this.ticket % 15) + 1); // minden kérés saját sorszámot kap: egy késve érkező válasz nem kerülhet a következő helyére
       packet.set([WIRED, feature, call]); packet.set(params, 3);
       for (let attempt = 0; ; attempt++) {
         let timer;
@@ -176,7 +178,20 @@ export class GamingMouse {
     }
     return out;
   }
+  // Hibásnak csak akkor hiszi, ha kétszer egymás után ugyanazt a rossz tartalmat olvassa. Bizonytalan olvasásból sosem lesz írás.
+  async #readSure(sector, good) {
+    let before = await this.#readSector(sector);
+    for (let i = 0; i < 4; i++) {
+      if (good(before)) return before;
+      await new Promise((done) => setTimeout(done, 60));
+      const again = await this.#readSector(sector);
+      if (again.every((v, j) => v === before[j])) return again;
+      before = again;
+    }
+    throw new MouseError('Az egér memóriáját most nem tudom megbízhatóan kiolvasni, ezért nem nyúlok hozzá. Dugd át másik USB-csatlakozóba.');
+  }
   async #writeSector(sector, data) {
+    this.wrote = true;
     const size = data.length, sum = crc16(data, size - 2);
     data[size - 2] = sum >> 8; data[size - 1] = sum & 255;
     // Hiba esetén elölről kezdi az egészet, soha nem folytatja félbehagyott írás közepén
@@ -200,19 +215,22 @@ export class GamingMouse {
     if (!this.info) throw new MouseError('Ennek az egérnek a memóriáját nem ismerem.');
     if (!memory.usable(profile, this.info.buttons)) throw new MouseError('Maradjon legalább egy bal és egy jobb kattintás a gombokon, különben nem tudnád használni az egeret.');
     const old = this.used ? this.profile.slice() : null;
-    try { await this.#writeSector(this.sector, profile.slice()); } catch (e) {
-      // Nem sikerült: visszateszi az előzőt, és ha az sem megy, szoftveres módra vált, ahol a gombok alapból működnek
-      try { if (!old) throw e; await this.#writeSector(this.sector, old); } catch { await this.#unmute().catch(() => {}); await this.call('memory', 1, [2]).catch(() => {}); }
+    try {
+      await this.#writeSector(this.sector, profile.slice());
+      if (!this.used) {
+        const fine = this.#valid(this.directory), dir = fine ? this.directory.slice() : new Uint8Array(this.info.size).fill(0xff);
+        dir.set([0, this.sector, 1, 0], (this.sector - 1) * 4);
+        if (!fine || dir.some((v, i) => i < dir.length - 2 && v !== this.directory[i])) await this.#writeSector(0, dir); // az ép tartalomjegyzéket nem írja újra
+      }
+      if (!this.onboard) await this.call('memory', 1, [ONBOARD]);
+      await this.call('memory', 3, [0, this.sector]);
+      await this.reload();
+      if (!this.onboard || this.damaged || !this.used) throw new MouseError('Az egér nem vette át a mentett beállítást.');
+    } catch (e) {
+      // Bármelyik lépés bukik el: visszateszi az előzőt, és ha az sem megy, szoftveres módra vált, ahol a gombok alapból működnek
+      try { if (!old || !this.onboard) throw e; await this.#writeSector(this.sector, old); await this.reload(); if (this.damaged || !this.used) throw e; } catch { await this.#unmute().catch(() => {}); await this.call('memory', 1, [2]).catch(() => {}); this.onboard = false; }
       throw e;
     }
-    if (!this.used) {
-      const dir = this.#valid(this.directory) ? this.directory.slice() : new Uint8Array(this.info.size).fill(0xff);
-      dir.set([0, this.sector, 1, 0], (this.sector - 1) * 4);
-      await this.#writeSector(0, dir);
-    }
-    if (!this.onboard) await this.call('memory', 1, [ONBOARD]);
-    await this.call('memory', 3, [0, this.sector]);
-    await this.reload();
   }
   // A G HUB után szoftveres módban maradt egeret visszaadja a saját memóriájának. Nem ír semmit.
   wake() { return this.exclusive(() => this.#wake()); }
@@ -237,7 +255,7 @@ export class GamingMouse {
     if (await this.#unmute()) done.push('gombok');
     if (!this.info) { if (this.index.memory && (await this.call('memory', 2))[0] !== ONBOARD) { await this.call('memory', 1, [ONBOARD]); done.push('mód'); } return done; }
     if (!this.onboard) { await this.call('memory', 1, [ONBOARD]); await this.reload(); done.push('mód'); } // csak most derül ki, melyik profilja él
-    if (this.damaged || !this.used) { await this.#reset(); done.push('memória'); }
+    if (this.damaged || !this.used) { if (this.raw) this.onRepair?.(this.raw); await this.#reset(); done.push('memória'); }
     if (!this.onboard || this.damaged || !this.used) throw new MouseError('Az egér memóriáját nem sikerült megjavítani. Küldd el a hibakeresési adatokat.');
     return done;
   }); }
@@ -248,7 +266,8 @@ export class GamingMouse {
     await this.#unmute().catch(() => {});
     if (!this.info) { if (this.index.memory) await this.call('memory', 1, [ONBOARD]); return; }
     const p = await this.#factoryProfile(null); memory.setFactory(p, this.info.buttons);
-    this.used = false; this.onboard = false; // a tartalomjegyzéket és a módot is biztosan újraírja
+    this.directory = await this.#readSector(0).catch(() => this.directory);
+    this.used = false; this.onboard = false; // a tartalomjegyzéket is ellenőrzi, és a módot is biztosan beállítja
     await this.#save(p);
   }
   currentDpi() { return this.exclusive(async () => be(await this.call('dpi', 2, [0]), 1)); }
@@ -260,7 +279,7 @@ export class GamingMouse {
   async #release() { this.owned = false; if (this.index.effects) await this.call('effects', 5, [1, 0, 0]); }
   // Az egér magától is visszaveheti a fényét: olyankor a színeket elfogadja, de nem mutatja. Igaz, ha ez történt.
   checkLights() { return this.exclusive(async () => {
-    if (!this.owned || this.stopped || !this.index.effects || this.blind) return false;
+    if (!this.owned || this.stopped || !this.index.effects || this.blind) return null; // nem kérdezett semmit
     if ((await this.call('effects', 5, [0]))[1] === 3) { this.seen = true; return false; }
     if (!this.seen) { this.blind = true; return false; } // ez a változat nem árulja el, ki vezérli
     this.owned = false; return true;

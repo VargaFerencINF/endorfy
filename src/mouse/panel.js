@@ -19,6 +19,7 @@ export function createMouse(app) {
   let ms = null, busy = false, sending = false, tried = false, off = false, warned = false, draft = null, dpi = 0, picked = null, shownEffect = '', last = '', repeat = 0, lastAt = 0;
   // closing: épp zárja az eszközt; stopping: vészleállítás; attaching, saving: a futó művelet; confirming: a visszaszámláló ablak
   let scene = '', checkedAt = 0, sentAt = 0, retakes = 0;
+  let halted = false; // egy sikertelen javítás után nem írja újra magától a memóriát
   let failing = 0, closing = false, stopping = false, attaching = null, saving = null, confirming = null;
   const clone = (o) => structuredClone(o);
   const holder = document.getElementById('mouse');
@@ -40,9 +41,11 @@ export function createMouse(app) {
     return attaching.then(afterAttach);
   }
   async function join(device) {
-    hub = await hubRuns();
-    if (hub || stopping || off) { render(); return; }
+    const was = hub; hub = await hubRuns();
+    if (hub !== was) render(); // csak változáskor: különben a félig beírt szöveg is elveszne
+    if (hub || stopping || off) return;
     const next = new GamingMouse(device);
+    next.onRepair = (raw) => { state.mouse.broken[device.productId] = raw; persist(); }; // a javítás előtti tartalom megmarad
     try {
       await next.open();
       const healed = await next.heal();
@@ -57,12 +60,12 @@ export function createMouse(app) {
       dpi = next.index.dpi ? await next.currentDpi() : 0;
       ms = next; tried = true; shownEffect = ''; last = '';
       state.mouse.off = false; state.mouse.smart = clone(state.mouse.saved);
-      if (ms.info) { draft = ms.profile.slice(); if (!ms.damaged) state.mouse.backup[device.productId] ??= [...ms.profile]; }
+      if (ms.info) { draft = ms.profile.slice(); if (!state.mouse.broken[device.productId]) state.mouse.backup[device.productId] ??= [...ms.profile]; }
       persist();
-    } catch (e) { await next.close().catch(() => {}); throw e; }
+    } catch (e) { if (next.wrote && !halted) { halted = true; render(); } await next.close().catch(() => {}); throw e; }
   }
   async function afterAttach() {
-    if (stopping) return;
+    if (stopping || !ms) return;
     app.refreshSlots(); render();
   }
   async function fix() {
@@ -75,11 +78,11 @@ export function createMouse(app) {
   async function auto() {
     if (busy || closing || stopping || saving || !navigator.hid) return;
     if (ms) { if (await hubRuns() && ms && !busy && !saving) { hub = true; await drop('Elindult a Logitech G HUB, ezért elengedtem az egeret. Ha bezárod, magától visszaveszem.'); } return; }
-    if (off || state.mouse.off) return;
+    if (off || state.mouse.off || halted) return;
     try { const d = (await navigator.hid.getDevices()).find(matches); if (d) await attach(d); } catch (e) { if (!warned) { warned = true; app.fail(e); } }
   }
   async function connect() {
-    warned = false; off = false;
+    warned = false; off = false; halted = false;
     hub = await hubRuns();
     if (hub) { render(); return; }
     const [d] = await navigator.hid.requestDevice({ filters });
@@ -93,14 +96,19 @@ export function createMouse(app) {
     await old.close().catch(() => {});
     closing = false;
   }
+  // Elköszönéskor a beépített effekt marad az egéren, minden másnál visszakapja a saját fényét
+  async function leaveLight() {
+    const w = light().hw;
+    try { if (light().light !== 'hw') { if (ms.owned) await ms.releaseLights(); } else if (ms.owned && !shownEffect) await ms.setEffect({ ...w, color: hexToRgb(w.color) }); } catch { /* magától is visszaáll */ }
+  }
   async function disconnect() {
     if (busy || saving) { toast('Az egér még ment. Próbáld újra egy pillanat múlva.', true); return; }
     off = true; state.mouse.off = true; persist();
-    try { if (ms.owned && light().light !== 'hw') await ms.releaseLights(); } catch { /* magától is visszaáll */ }
+    await leaveLight();
     await drop();
   }
   navigator.hid?.addEventListener('disconnect', (e) => { if (ms?.device === e.device) drop('Az egér lecsatlakozott.'); });
-  navigator.hid?.addEventListener('connect', () => setTimeout(auto, 500));
+  navigator.hid?.addEventListener('connect', (e) => { if (!e.device || matches(e.device)) { halted = false; warned = false; } setTimeout(auto, 500); });
   setInterval(auto, 2500);
 
   /* ---------- DPI-váltás jelzése ---------- */
@@ -116,10 +124,16 @@ export function createMouse(app) {
   setInterval(async () => {
     if (!ms?.info || !ms.index.dpi || busy) return;
     const mine = ms;
-    try { const v = await mine.currentDpi(); if (ms === mine && !busy) { const list = memory.levels(ms.profile); changed(v, list.indexOf(v), list.length); } } catch { /* a fény küldése jelzi, ha megszakadt */ }
+    try { const v = await mine.currentDpi(); if (ms === mine && !busy) { const list = memory.levels(ms.profile); changed(v, list.indexOf(v), list.length); } failing = 0; } catch (e) { if (ms === mine && !busy) trouble(e); }
   }, 1000);
   const dpiShow = (now) => (shown && now < shown.until ? shown : null);
   const dpiText = () => `Most: ${dpi} DPI. A DPI gombbal lépkedhetsz a fokozatok között.`;
+
+  // Egy-egy kimaradt válasz nem szakadás; ha négy másodpercig semmi nem megy át, újracsatlakozik
+  function trouble(e) {
+    failing ||= performance.now(); console.warn('Egér:', e.message);
+    if (performance.now() - failing > 4000) { failing = 0; drop(`Megszakadt a kapcsolat az egérrel: ${e.message}`); }
+  }
 
   /* ---------- Fény ---------- */
   function preview(m, t) {
@@ -137,8 +151,8 @@ export function createMouse(app) {
     const now2 = performance.now(), name = `${app.profile().id}/${app.profile().light}/${app.profile().live.effect}/${m.light}`;
     if (name !== scene) { scene = name; ms.owned = false; last = ''; shownEffect = ''; }
     const effect = m.light === 'hw' && !dark && !level ? JSON.stringify(m.hw) : '';
-    let job = null;
-    if (!effect && now2 - checkedAt > 1000) { checkedAt = now2; job = async () => { if (await ms.checkLights()) { retakes++; last = ''; } }; } else if (effect) { if (effect !== shownEffect) job = async () => { await ms.setEffect({ ...m.hw, color: hexToRgb(m.hw.color) }); shownEffect = effect; last = ''; }; } else {
+    let job = null, asked = true;
+    if (now2 - checkedAt > 1000) { checkedAt = now2; job = async () => { const lost = await ms.checkLights(); asked = lost !== null; if (lost) { retakes++; last = ''; shownEffect = ''; } }; } else if (effect) { if (effect !== shownEffect || !ms.owned) job = async () => { await ms.setEffect({ ...m.hw, color: hexToRgb(m.hw.color) }); shownEffect = effect; last = ''; }; } else {
       const key = zones.join();
       // Az egér egy képkockát késik, ezért változás után még kétszer elküldi az utolsót
       if (key !== last) repeat = 2; else if (repeat > 0) repeat--; else if (now - lastAt < 1000) return;
@@ -146,10 +160,7 @@ export function createMouse(app) {
     }
     if (!job) return;
     sending = true;
-    job().then(() => { failing = 0; sentAt = performance.now(); }).catch((e) => { // egy-egy kimaradt küldés nem szakadás
-      failing ||= now; console.warn('Egér:', e.message);
-      if (performance.now() - failing > 4000) { failing = 0; drop(`Megszakadt a kapcsolat az egérrel: ${e.message}`); }
-    }).finally(() => { sending = false; });
+    job().then(() => { if (asked) { failing = 0; sentAt = performance.now(); } }).catch(trouble).finally(() => { sending = false; });
   }
   // Kilépéskor a meg nem erősített mentés visszaáll, a futó írás befejeződik
   async function quit() {
@@ -158,14 +169,14 @@ export function createMouse(app) {
     confirming?.close(); await saving?.catch(() => {});
     if (!ms) return;
     busy = true;
-    try { if (ms.owned && light().light !== 'hw') await ms.releaseLights(); } catch { /* kilépéskor nincs teendő */ }
+    await leaveLight();
     await ms.close().catch(() => {});
   }
 
   /* ---------- Mentés ---------- */
   async function write(next) {
     const mine = ms; busy = true;
-    try { await mine.saveProfile(next); if (ms === mine) draft = mine.profile.slice(); if (mine.index.dpi) dpi = await mine.currentDpi(); return true; } catch (e) { if (!stopping) app.fail(e); return false; } finally { busy = false; }
+    try { await mine.saveProfile(next); if (ms === mine) draft = mine.profile.slice(); await mine.setDpiLevel(memory.start(mine.profile)).catch(() => {}); if (mine.index.dpi) dpi = await mine.currentDpi(); return true; } catch (e) { if (!stopping) app.fail(e); return false; } finally { busy = false; }
   }
   function save(next = draft, done = 'Az egér beállításai elmentve', smart = clone(state.mouse.smart)) {
     if (!ms || busy || saving) return;
@@ -262,18 +273,31 @@ export function createMouse(app) {
   function dpiCard() {
     const list = memory.levels(draft), start = memory.start(draft), shift = memory.shift(draft), r = ms.dpiRange ?? { min: 200, max: 8000, step: 50 };
     const put = (l, s = start, x = shift) => { memory.setLevels(draft, l, s, x); render(); };
+    // A kikapcsolt szintek nincsenek az egéren, csak a program jegyzi meg őket. Ugyanoda kerülnek vissza, növekvő sorrendben.
+    const store = state.mouse, parked = store.parked.filter((v) => !list.includes(v)).sort((a, b) => a - b);
+    const rows = list.map((value, i) => ({ value, i })); for (const value of parked) { const at = rows.findIndex((x) => x.value > value); rows.splice(at < 0 ? rows.length : at, 0, { value, i: -1 }); }
+    const park = (...v) => { store.parked = [...new Set([...store.parked, ...v])].slice(-8); persist(); }, unpark = (v) => { store.parked = store.parked.filter((x) => x !== v); persist(); };
+    const without = (i) => put(list.filter((_, j) => j !== i), start > i || start === list.length - 1 ? Math.max(0, start - 1) : start, shift > i || shift === list.length - 1 ? Math.max(0, shift - 1) : shift);
+    const flip = (x) => {
+      if (x.i >= 0) { park(x.value); without(x.i); return; }
+      const at = list.findIndex((v) => v > x.value), i = at < 0 ? list.length : at; put([...list.slice(0, i), x.value, ...list.slice(i)], start >= i ? start + 1 : start, shift >= i ? shift + 1 : shift);
+    };
+    const three = [400, 800, 1600].filter((v) => v >= r.min && v <= r.max);
     const snap = (v) => Math.max(r.min, Math.min(r.max, Math.round(v / r.step) * r.step));
     return h('div', { class: 'card stack' }, h('h2', {}, 'DPI'), h('p', { class: 'soft', id: 'dpi-now' }, dpiText()),
-      h('div', { class: 'levels' }, list.map((v, i) => {
-        const box = h('input', { type: 'number', min: r.min, max: r.max, step: r.step, value: v, 'aria-label': `${i + 1}. fokozat DPI`, onchange: (e) => put(list.map((x, j) => (j === i ? snap(Number(e.target.value) || v) : x))) });
-        return h('div', { class: 'level' }, h('b', {}, `${i + 1}.`),
-          h('input', { type: 'range', min: r.min, max: r.max, step: r.step, value: v, 'aria-label': `${i + 1}. fokozat csúszka`, oninput: (e) => { box.value = e.target.value; }, onchange: (e) => put(list.map((x, j) => (j === i ? Number(e.target.value) : x))) }), box,
-          h('label', { class: 'check' }, h('input', { type: 'radio', name: 'dpi-start', checked: i === start, onchange: () => put(list, i) }), 'Induló'),
-          h('label', { class: 'check' }, h('input', { type: 'radio', name: 'dpi-shift', checked: i === shift, onchange: () => put(list, start, i) }), 'Célzó'),
-          list.length > 1 && h('button', { class: 'quiet', 'aria-label': `${i + 1}. fokozat törlése`, onclick: () => put(list.filter((_, j) => j !== i), start > i ? start - 1 : start, shift > i ? shift - 1 : shift) }, 'Törlés'));
+      h('p', { class: 'soft' }, 'A DPI gomb csak a bekapcsolt szintek között lépked.'),
+      h('div', { class: 'levels' }, rows.map((x, n) => {
+        const { value: v, i } = x, on = i >= 0, set = (to) => { if (on) put(list.map((y, j) => (j === i ? to : y))); else if (to !== v) { unpark(v); park(to); render(); } };
+        const box = h('input', { type: 'number', min: r.min, max: r.max, step: r.step, value: v, 'aria-label': `${n + 1}. szint DPI`, onchange: (e) => set(snap(Number(e.target.value) || v)) });
+        return h('div', { class: on ? 'level' : 'level idle' }, h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: on, disabled: on ? list.length < 2 : list.length >= DPI_LEVELS, 'aria-label': `${v} DPI bekapcsolva`, onchange: () => flip(x) }), h('b', {}, `${n + 1}.`)),
+          h('input', { type: 'range', min: r.min, max: r.max, step: r.step, value: v, 'aria-label': `${n + 1}. szint csúszka`, oninput: (e) => { box.value = e.target.value; }, onchange: (e) => set(Number(e.target.value)) }), box,
+          h('label', { class: 'check' }, h('input', { type: 'radio', name: 'dpi-start', 'aria-label': `${v} DPI legyen az induló`, checked: i === start, disabled: !on, onchange: () => put(list, i) }), 'Induló'),
+          h('label', { class: 'check' }, h('input', { type: 'radio', name: 'dpi-shift', 'aria-label': `${v} DPI legyen a célzó`, checked: i === shift, disabled: !on, onchange: () => put(list, start, i) }), 'Célzó'),
+          rows.length > 1 && (!on || list.length > 1) && h('button', { class: 'quiet', 'aria-label': `${n + 1}. szint törlése`, onclick: () => { unpark(v); if (on) without(i); else render(); } }, 'Törlés'));
       })),
-      list.length < DPI_LEVELS && h('button', { class: 'cap', onclick: () => put([...list, snap(Math.min(r.max, list.at(-1) * 2))]) }, 'Fokozat hozzáadása'),
-      h('p', { class: 'soft' }, 'A célzó fokozat akkor él, amíg nyomva tartod a hozzá rendelt gombot. A gombot lent, a Gomboknál állíthatod be.'),
+      h('div', { class: 'row' }, three.length === 3 && list.join() !== three.join() && h('button', { class: 'cap', onclick: () => { park(...list.filter((v) => !three.includes(v))); put(three, 1, 0); } }, 'Csak 400, 800 és 1600'),
+        rows.length < DPI_LEVELS && h('button', { class: 'cap', onclick: () => put([...list, snap(Math.min(r.max, Math.max(...rows.map((x) => x.value)) * 2))]) }, 'Szint hozzáadása')),
+      h('p', { class: 'soft' }, 'A célzó szint akkor él, amíg nyomva tartod a hozzá rendelt gombot. A gombot lent, a Gomboknál állíthatod be.'),
       ms.rates?.length > 0 && setting('Lekérdezési gyakoriság', 'Milyen sűrűn jelenti az egér a mozgást.', select(memory.rate(draft), ms.rates.map((x) => [x, `${1000 / x} Hz`]), (v) => { memory.setRate(draft, Number(v)); render(); }, { 'aria-label': 'Egér lekérdezési gyakorisága' })));
   }
   function buttonsCard() {
@@ -300,6 +324,7 @@ export function createMouse(app) {
     syncSmart();
     const intro = ms ? h('div', { class: 'row' }, h('p', {}, `${ms.device.productName || 'G102 LIGHTSYNC'} csatlakoztatva.`), h('button', { class: 'cap', onclick: async () => { if (await app.ask({ title: 'Megjavítod az egeret?', text: 'Gyári gombok és DPI kerül a memóriájába, így bármilyen program nélkül is működik.', ok: 'Javítás' })) await fix(); } }, 'Egér javítása'), h('button', { class: 'cap', onclick: disconnect }, 'Egér leválasztása'))
       : hub ? h('div', { class: 'card stack' }, h('h2', {}, 'Fut a Logitech G HUB'), h('p', {}, 'A két program egyszerre nem kezelheti az egeret, mert összekeverik a gombjait. Zárd be a G HUB-ot, és magától átveszem.'), h('div', { class: 'row' }, h('button', { class: 'cap strong', onclick: async () => { await window.desktop.hubClose().catch(app.fail); await new Promise((done) => setTimeout(done, 1500)); connect().catch(app.fail); } }, 'G HUB bezárása és csatlakozás'), h('button', { class: 'cap', onclick: () => { hub = false; render(); } }, 'Mégse')))
+      : halted ? h('div', { class: 'card stack' }, h('h2', {}, 'Az egér memóriáját nem sikerült megjavítani'), h('p', {}, 'Nem próbálom újra magamtól, mert minden írás koptatja. A gombok program nélkül is kattintanak. Húzd ki, várj 10 másodpercet, és dugd vissza, vagy próbáld újra itt.'), h('button', { class: 'cap strong', onclick: () => connect().catch(app.fail) }, 'Újrapróbálás'))
       : h('div', { class: 'card stack' }, h('h2', {}, 'Logitech G102 / G203 LIGHTSYNC'), h('p', {}, 'Csatlakoztasd az egeret, és innen állíthatod a fényét, a DPI-t és a gombjait. A G HUB nem kell hozzá: zárd be, a tálcáról is, mert a kettő egymás beállításait írná felül.'), h('button', { class: 'cap strong', onclick: () => connect().catch(app.fail) }, 'Egér csatlakoztatása'));
     if (!ms) return [intro, h('div', { class: 'cols even' }, lightCard(), reactCard())];
     return [intro, h('div', { class: 'cols even' }, lightCard(), ms.info ? dpiCard() : h('div', { class: 'card stack' }, h('h2', {}, 'DPI és gombok'), h('p', {}, 'Ennek a változatnak a memóriáját nem ismerem, ezért nem írom. A fény működik. A hibakeresési adatokból be tudom tanítani.'))),
@@ -308,6 +333,6 @@ export function createMouse(app) {
         h('span', {}, !ms.info ? '' : dirty() ? 'A módosítások még nincsenek az egéren.' : 'Az egér naprakész.'), ms.info && h('button', { class: 'quiet', onclick: async () => { if (await app.ask({ title: 'Visszaállítod az egér eredeti beállításait?', text: 'Az első csatlakozáskor talált DPI, gombok és fény kerül vissza.', ok: 'Visszaállítás' })) restore(); } }, 'Eredeti beállítások'),
         h('button', { class: 'quiet', onclick: () => navigator.clipboard.writeText(diagnostics()).then(() => toast('Vágólapra másolva'), app.fail) }, 'Hibakeresési adatok másolása'))];
   }
-  const diagnostics = () => JSON.stringify({ eger: ms.device.productName, pid: ms.device.productId.toString(16), funkciok: ms.index, memoria: ms.info, onboard: ms.onboard, hasznalt: ms.used, fenyVissza: retakes, utolsoFeny: Math.round(performance.now() - sentAt), konyvtar: ms.directory && [...ms.directory.subarray(0, 32)].map((v) => v.toString(16).padStart(2, '0')).join(''), serult: ms.damaged, szektor: ms.sector, dpi: ms.dpiRange, profil: ms.profile && [...ms.profile].map((v) => v.toString(16).padStart(2, '0')).join('') });
+  const diagnostics = () => JSON.stringify({ eger: ms.device.productName, pid: ms.device.productId.toString(16), funkciok: ms.index, memoria: ms.info, javitasElott: state.mouse.broken[ms.device.productId], onboard: ms.onboard, hasznalt: ms.used, fenyVissza: retakes, utolsoFeny: Math.round(performance.now() - sentAt), konyvtar: ms.directory && [...ms.directory.subarray(0, 32)].map((v) => v.toString(16).padStart(2, '0')).join(''), serult: ms.damaged, szektor: ms.sector, dpi: ms.dpiRange, profil: ms.profile && [...ms.profile].map((v) => v.toString(16).padStart(2, '0')).join('') });
   return { panel, dpiShow, tick, auto, quit, emergency, connected: () => !!ms, needsAudio: () => light().light === 'own' && light().effect === 'flash', tried: () => tried };
 }

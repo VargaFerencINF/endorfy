@@ -1,5 +1,15 @@
 # Változások
 
+## 3.3.0 (2026-12-27)
+
+- **DPI-szintek ki- és bekapcsolása**: a DPI gomb csak a bekapcsolt szintek között lépked. Egy gombbal beállítható a 400, 800 és 1600.
+- **Egér**: egy rövid USB-akadás többé nem törölheti a beállításait. Sikertelen javítás után nem írja újra magától a memóriáját, és a gombok minden esetben működnek.
+- **Fejhallgató**: a hang mindig a jó minőségű kimenetre kerül. Ha közben leáll a program, a következő indulás visszakapcsol mindent.
+- **Képernyő effekt**: működik, eddig fekete maradt.
+- **Felület**: írás és csúszkahúzás közben nem épül újra az oldal, az első kattintás is számít, a „Beállítás leütéssel” megszakítható, a festés visszavonható.
+- **Kapcsolat**: az elakadt billentyűzetet és egeret beépített effektnél is észreveszi, és magától újracsatlakozik.
+- Összesen 52 hiba javítva, a teljes lista a HIBAK.md fájlban.
+
 ## 3.2.0 (2026-12-27)
 
 - **Bluetooth oldal**: keresés, párosítás, csatlakozás és leválasztás a Windows menüi nélkül. Ha a fejhallgató elsőre nem válaszol, egyre erősebb módszerekkel próbálja újra.

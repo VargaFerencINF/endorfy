@@ -1,6 +1,6 @@
 // Szimulált Bluetooth: ugyanazokat a hívásokat adja, mint a desktop/bt.c. Az idő virtuális, így a percekig tartó esetek is azonnal lefutnak.
 export class FakeBt {
-  constructor({ radio = true, power = 1 } = {}) { Object.assign(this, { on: radio, state: power, time: 0, log: [], devs: new Map(), def: 'hangszoro', refuse: [] }); }
+  constructor({ radio = true, power = 1, split = false } = {}) { Object.assign(this, { split, fails: 0, key: -1, on: radio, state: power, time: 0, log: [], devs: new Map(), def: 'hangszoro', refuse: [] }); }
   add(addr, o = {}) { const d = { addr, name: 'WH-1000', cls: 0x240404, paired: true, services: 3, live: false, range: true, needLinks: 1, stuck: false, battery: 80, pairable: false, links: 0, ...o }; this.devs.set(addr, d); return d; }
   sleep = async (ms) => { this.time += ms; for (const d of this.devs.values()) if (d.due !== undefined && this.time >= d.due) { d.live = d.range; d.due = undefined; } };
   now = () => this.time;
@@ -11,13 +11,14 @@ export class FakeBt {
   nodes() { return [...this.devs.values()].filter((d) => d.paired).map((d) => `BTHENUM\\DEV_${d.addr.toUpperCase()}\\7&1\t${this.box(d)}\t-1\nBTHHFENUM\\X\\${d.addr}\t${this.box(d)}\t${d.battery ?? -1}`).join('\n'); }
   endpoints() {
     const out = [['hangszoro', 0, 1, 0, this.def === 'hangszoro' ? 1 : 0, '{pc}', 'Hangszóró']];
-    for (const d of this.devs.values()) if (d.paired) { if (d.services & 1) out.push([`zene-${d.addr}`, 0, d.live ? 1 : 8, 1, this.def === `zene-${d.addr}` ? 1 : 0, this.box(d), d.name]); if (d.services & 2) out.push([`mik-${d.addr}`, 1, d.live ? 1 : 8, 1, 0, this.box(d), d.name]); }
+    for (const d of this.devs.values()) if (d.paired) { if (this.split && d.services & 2) out.push([`hf-${d.addr}`, 0, d.live || d.hfLive ? 1 : 8, 2, this.def === `hf-${d.addr}` ? 1 : 0, this.box(d), d.name]); if (d.services & 1) out.push([`zene-${d.addr}`, 0, d.live ? 1 : 8, 1, this.def === `zene-${d.addr}` ? 1 : 0, this.box(d), d.name]); if (d.services & 2) out.push([`mik-${d.addr}`, 1, d.live ? 1 : 8, 2, 0, this.box(d), d.name]); }
     return out.map((e) => e.join('\t')).join('\n');
   }
   link(id, want) { this.log.push(`link ${id} ${want}`); const d = this.devs.get(id.split('-')[1]); if (!d) return 0x80070490; if (!want) { d.live = false; if (this.def.endsWith(d.addr)) this.def = 'hangszoro'; return 0; } if (id.startsWith('zene')) d.links++; if (!d.stuck && d.range && d.links >= d.needLinks) d.due = this.time + 1500; return 0; }
-  service(addr, which, want) { this.log.push(`service ${which} ${want}`); const d = this.devs.get(addr), bit = 1 << which; if (which > 1) return 0; if (want) d.services |= bit; else { d.services &= ~bit; if (which === 0) { d.live = false; d.stuck = false; } } if (want && which === 0 && d.range && d.wake !== false) d.due = this.time + 2000; return 0; }
+  service(addr, which, want) { this.log.push(`service ${which} ${want}`); const d = this.devs.get(addr), bit = 1 << which; if (which > 1) return 0; if (want && this.fails > 0) { this.fails--; return 5; } if (this.strict && !!(d.services & bit) === !!want) return 0x80070057; if (want) d.services |= bit; else { d.services &= ~bit; if (which === 0) { d.live = false; d.stuck = false; } } if (want && which === 0 && d.range && d.wake !== false) d.due = this.time + 2000; return 0; }
   setDefault(id) { this.def = id; return 0; }
-  pair(addr) { const code = this.refuse.shift() ?? 0, d = this.devs.get(addr); if (!code) { d.paired = true; d.services = 0; } return code; }
+  pair(addr) { this.code = this.refuse.shift() ?? 0; const d = this.devs.get(addr); if (!this.code) { d.paired = true; d.services = 0; } return 0; }
+  pairState() { return `0\t${this.code}\t${this.key}`; }
   remove(addr) { this.devs.delete(addr); return 0; }
   winService() { return 4; }
 }

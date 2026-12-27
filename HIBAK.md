@@ -1,6 +1,6 @@
-# Arclight 3.2.0: talált hibák
+# A 3.2.0-ban talált hibák
 
-Készült: 2026-12-27. Három ügynök nézte át a programot, mindegyik más területet. **Egyik hiba sincs még javítva**, ez csak a gyűjtés.
+Készült: 2026-12-27. Három ügynök nézte át a programot, mindegyik más területet. **Mind az 52 hibát javítottuk a 3.3.0-s változatban**, és a „Csak gyanú” részben felsoroltakat is. A lenti leírás a javítás előtti állapotot mutatja, a sorszámok a 3.2.0-s fájlokra vonatkoznak.
 
 | Súlyosság | Darab | Mit jelent |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ Készült: 2026-12-27. Három ügynök nézte át a programot, mindegyik más te
 - *Kódból*: a kód alapján egyértelmű, de nem futtattuk le.
 - *Gyanú*: valószínű, de csak valódi gépen vagy eszközön derül ki.
 
-Valódi billentyűzettel, egérrel és fejhallgatóval semmit sem próbáltunk. A súlyos hibákat a kódban külön is ellenőriztük.
+Valódi billentyűzettel, egérrel és fejhallgatóval semmit sem próbáltunk, a javításokat sem. A súlyos hibákat a kódban külön is ellenőriztük.
 
 ## Súlyos
 
@@ -159,13 +159,12 @@ Ezek nincsenek beleszámolva az 52-be.
 - Ha a billentyűzet egymás után két választ veszít el, írható állapotban maradhat.
 - Mentés után egyes álló részek rövid időre sötétek maradhatnak a mozgó effekteknél.
 
-## Javasolt sorrend a javításhoz
+## A javítások próbái
 
-1. **Egér és fejhallgató biztonsága:** S1, S2, S3, K1, K8. Ezek hagyhatnak rossz állapotban egy eszközt.
-2. **Ami láthatóan nem működik:** S5, S6, S7, S8, K14. Kis javítások, sokat számítanak.
-3. **Bluetooth:** S4, K6, K7, K9, K10.
-4. **Adatvesztés a felületen:** K15, K16, K17, K18.
-5. A többi közepes, majd a kicsik.
+- `tests/unit/mouse.test.mjs` és `tests/unit/bluetooth.test.mjs`: az egér memóriája és a fejhallgató
+- `tests/e2e/hibak.mjs`: a felület, a kapcsolat, a makrók és a profilok
+
+Amihez nem készült külön próba, mert Windows vagy valódi eszköz kellene hozzá: A7, A10 (a kód megjelenítése az igazi billentyűzeten), A11, A12, A13, A14, K10, K11.
 
 ## Amit átnéztek, és rendben találtak
 

@@ -281,7 +281,7 @@ export const LIVE_EFFECTS = {
     fn: (k, t, p, input) => {
       const s = input.screen;
       if (!s) return [0, 0, 0];
-      const i = (Math.min(s.h - 1, Math.floor(k.y * s.h)) * s.w + Math.min(s.w - 1, Math.floor(k.x * s.w))) * 4;
+      const i = (Math.min(s.height - 1, Math.floor(k.y * s.height)) * s.width + Math.min(s.width - 1, Math.floor(k.x * s.width))) * 4;
       return [s.data[i], s.data[i + 1], s.data[i + 2]];
     } },
   beat: { name: 'Hanglüktetés', hint: 'A basszus a középről indulva az egész billentyűzetet megmozgatja.', uses: ['scale'], needs: 'audio',

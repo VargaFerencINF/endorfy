@@ -68,7 +68,7 @@ test('sérült gombkiosztást felismeri, és a gyári visszaállítás megjavít
     const d = new FakeMouse(); spoil(d.sectors.get(1)); if (!rom) d.sectors.delete(0x0101);
     assert.equal(d.clicks, false);
     const m = new GamingMouse(d, { timeout: 60 }); await m.open(); assert.equal(m.damaged, true); assert.equal(d.writes, 0);
-    await m.factoryReset(); assert.ok(d.clicks); assert.equal(m.damaged, false); assert.deepEqual(memory.levels(m.profile), [400, 800, 1600, 3200]);
+    await m.factoryReset(); assert.ok(d.clicks); assert.equal(m.damaged, false); assert.deepEqual(memory.levels(m.profile), [400, 800, 1600]);
   }
 });
 test('G HUB után elnémított egér: visszakapcsolja a gombokat, a jó memóriához nem nyúl', async () => {
@@ -94,7 +94,7 @@ test('mentés és vészleállítás egyszerre: bárhol érje, a gombok a végén
   await Promise.all(Array.from({ length: 60 }, async (_, i) => {
     const [m, d] = await open(), p = m.profile.slice(); memory.setLevels(p, [600, 1200], 1, 0);
     const a = m.saveProfile(p).catch(() => {}); await new Promise((r) => setTimeout(r, i)); m.stopped = true; await Promise.all([a, m.factoryReset()]);
-    assert.ok(d.clicks, String(i)); assert.equal(d.mode, 1); assert.deepEqual(memory.levels(m.profile), [400, 800, 1600, 3200]);
+    assert.ok(d.clicks, String(i)); assert.equal(d.mode, 1); assert.deepEqual(memory.levels(m.profile), [400, 800, 1600]);
     await m.setZones([[1, 1, 1], [1, 1, 1], [1, 1, 1]]); assert.equal(d.control, 0, 'nem veszi vissza a fényt');
   }));
 });
@@ -114,4 +114,32 @@ test('ha az egér visszaveszi a fényét, a program észreveszi, és újra átve
   const [m, d] = await open(), z = (v) => m.setZones([[v, v, v], [v, v, v], [v, v, v]]); await z(5); assert.equal(await m.checkLights(), false); assert.equal(d.shown[1][0], 5);
   d.control = 0; await z(9); assert.equal(d.shown[1][0], 5, 'elfogadja, de nem mutatja'); assert.equal(await m.checkLights(), true); await z(9); assert.equal(d.shown[1][0], 9); assert.equal(d.control, 3);
   d.control = 0; d.pressDpi(2); await new Promise((r) => setTimeout(r, 5)); await z(7); assert.equal(d.shown[1][0], 7);
+});
+test('egy USB-akadás olvasás közben nem törölheti az egér beállításait', async () => {
+  for (const stall of [70, 90, 110]) for (const at of [2, 9, 14, 20, 30]) {
+    const d = new FakeMouse(), mine = d.sectors.get(1).slice(); mine.set([0x20, 3], 3); mine.set([0xff, 0xff, 0xff, 0xff], 44); const c = crc16(mine, d.size - 2); mine[d.size - 2] = c >> 8; mine[d.size - 1] = c & 255; d.sectors.set(1, mine);
+    let n = 0, queue = Promise.resolve(); const fire = d.dispatchEvent.bind(d); // a válaszok sorban, de egyszer megakadva érkeznek
+    d.dispatchEvent = (e) => { const wait = ++n === at ? stall : 0; queue = queue.then(() => new Promise((r) => { setTimeout(() => { fire(e); r(); }, wait); })); return true; };
+    const m = new GamingMouse(d, { timeout: 60 }); try { await m.open(); await m.heal(); } catch { /* újracsatlakozhat, csak ne írjon */ }
+    await new Promise((r) => { setTimeout(r, 20); }); assert.equal(d.writes, 0, `${stall} ms, ${at}. válasz`); assert.deepEqual([...d.sectors.get(1)], [...mine]);
+  }
+});
+test('ha a tartalomjegyzék írása bukik el, a gombok akkor is működnek, és a következő mentés rendbe teszi', async () => {
+  const d = new FakeMouse(), m = new GamingMouse(d, { timeout: 60 }); await m.open(); const run = d.process.bind(d); let bad = true;
+  d.sectors.get(0)[2] = 0; d.process = (f, fn, p, o) => { const s = d.pending?.sector, r = run(f, fn, p, o); if (bad && f === 9 && fn === 8 && s === 0) d.sectors.get(0)[5] ^= 0x55; return r; };
+  await assert.rejects(m.factoryReset()); assert.ok(d.clicks); assert.equal(m.onboard, false); bad = false; await m.factoryReset(); assert.equal(d.mode, 1); assert.ok(d.clicks && m.onboard);
+});
+test('sikertelen mentés után a következő visszakapcsolja az egér saját módját; az ép tartalomjegyzékhez nem nyúl', async () => {
+  const d = new FakeMouse(), m = new GamingMouse(d, { timeout: 60 }); await m.open(); const run = d.process.bind(d); let bad = true;
+  d.process = (f, fn, p, o) => { const r = run(f, fn, p, o); if (bad && f === 9 && fn === 8) d.sectors.get(1)[40] ^= 0x55; return r; };
+  const p = m.profile.slice(); memory.setLevels(p, [400, 800, 1600], 1, 0); await assert.rejects(m.saveProfile(p)); assert.equal(d.mode, 2); assert.ok(d.clicks);
+  bad = false; await m.saveProfile(p); assert.equal(d.mode, 1); assert.ok(d.clicks); assert.deepEqual(memory.levels(m.profile), [400, 800, 1600]);
+  const before = d.writes; await m.factoryReset(); assert.equal(d.writes - before, 1);
+});
+test('a javítás előtt megőrzi az egér régi tartalmát', async () => {
+  const d = new FakeMouse(); d.sectors.get(1)[33] ^= 1; const old = [...d.sectors.get(1)], m = new GamingMouse(d, { timeout: 60 }); let raw = null; m.onRepair = (r) => { raw = r; }; await m.open(); await m.heal(); assert.deepEqual(raw.profile, old); assert.ok(d.clicks);
+});
+test('csak módosítóból álló egérgomb a saját nevén olvasható vissza', () => {
+  for (let i = 0; i < 8; i++) { const a = { type: 'key', usage: 0xe0 + i, mods: 0 }; assert.deepEqual(decodeButton(encodeButton(a)), a); }
+  const two = { type: 'key', usage: 0xe1, mods: 1 }; assert.deepEqual(encodeButton(decodeButton(encodeButton(two))), encodeButton(two));
 });

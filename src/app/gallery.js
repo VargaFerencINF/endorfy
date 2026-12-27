@@ -23,7 +23,7 @@ function demoInput(keys, t) {
   }
   const beat = Math.exp(-(t % 0.5) / 0.17), bands = Array.from({ length: 16 }, (_, i) => Math.min(1, (0.35 + 0.35 * Math.sin(t * (2 + i * 0.4) + i * 1.7)) * (i < 4 ? 0.5 + beat : 1)));
   const data = new Uint8ClampedArray(12 * 4 * 4).map((_, i) => (i % 4 === 3 ? 255 : 128 + 127 * Math.sin((i >> 2) * 0.7 + (i % 4) * 2 + t)));
-  return { hits, last, heat, bands, music: { beat, count: Math.floor(t / 0.5), level: 0.5 }, screen: { w: 12, h: 4, width: 12, height: 4, data }, now: t, keys };
+  return { hits, last, heat, bands, music: { beat, count: Math.floor(t / 0.5), level: 0.5 }, screen: { width: 12, height: 4, data }, now: t, keys };
 }
 export function drawTiles(keys, now) {
   if (!tiles.length || document.hidden || frame++ % 2 || (still.matches && tiles.every((x) => x.done))) return;

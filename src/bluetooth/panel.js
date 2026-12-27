@@ -8,7 +8,7 @@ const AUDIO = ['headset', 'speaker', 'audio'], LOW = 20;
 
 export function createBluetooth(app) {
   const { state, persist, render, osd, pulse } = app, fav = state.headset;
-  let snap = null, found = null, busy = null, failed = '', checks = null, polling = false, asked = 0, tries = 0, nextTry = 0, leaving = false, dropped = false, warned = false, seconds = 0;
+  let snap = null, found = null, busy = null, failed = '', checks = null, polling = false, asked = 0, tries = 0, nextTry = 0, leaving = false, dropped = false, wasReady = false, readyAt = 0, auto = false, code = '', warned = false, seconds = 0;
   const ready = () => !!window.desktop?.bt && app.native(), visible = () => app.view() === 'bluetooth';
   const call = async (cmd, ...args) => { const r = await window.desktop.bt(cmd, args); if (r.error) { const e = new Error(r.error); e.code = r.code; throw e; } return r.value; };
   const mine = () => snap?.devices.find((d) => d.addr === fav.addr) ?? null;
@@ -29,21 +29,25 @@ export function createBluetooth(app) {
   }
   // Az állapotváltozások jelzése a kedvenc fejhallgatónál
   function note(next) {
-    const before = mine(), first = !snap; snap = next; const d = mine();
-    if (!d) return;
+    const first = !snap; snap = next; const d = mine(), before = wasReady;
+    if (found) { const known = new Set(snap.devices.filter((x) => x.paired).map((x) => x.addr)); found = found.filter((x) => !known.has(x.addr)); }
+    if (!d) return; // az adapter is eltűnhet egy pillanatra (alvás): az utolsó ismert állapot megmarad
+    wasReady = d.ready;
     if (fav.name !== d.name) { fav.name = d.name; persist(); }
-    if (!first && d.ready && !before?.ready) { tries = 0; leaving = dropped = false; osd('headset', d.name, { text: d.battery === null ? 'Csatlakoztatva' : `Csatlakoztatva · ${d.battery}%` }); pulse([60, 130, 255]); }
-    if (!first && !d.ready && before?.ready) { osd('headset', d.name, { text: 'Lecsatlakozott' }); tries = 0; dropped = !leaving; nextTry = performance.now() + 2500; }
+    if (!first && d.ready && !before) { readyAt = performance.now(); tries = 0; leaving = dropped = false; osd('headset', d.name, { text: d.battery === null ? 'Csatlakoztatva' : `Csatlakoztatva · ${d.battery}%` }); pulse([60, 130, 255]); }
+    if (!first && !d.ready && before) { osd('headset', d.name, { text: 'Lecsatlakozott' }); tries = 0;
+      dropped = !leaving && !(auto && performance.now() - readyAt < 60000); /* amit épp visszahozott, és rögtön elment, azt szándékosan vitted át máshová */ auto = false; nextTry = performance.now() + 2500; }
     if (d.battery !== null && d.battery <= LOW && d.ready) { if (!warned) { warned = true; osd('headset', `${d.battery}% töltöttség`, { text: d.name, value: d.battery, tone: '#ff5a4d' }); toast(`${d.name}: ${d.battery}% töltöttség, tedd töltőre.`, true); } } else if (d.battery > LOW + 5) warned = false;
     // Ha magától szakadt meg, legfeljebb háromszor, egyre ritkábban próbálja vissza
-    if (fav.keep && dropped && !d.ready && !busy && tries < 3 && performance.now() > nextTry) { tries++; nextTry = performance.now() + [8000, 25000, 60000][tries - 1]; setTimeout(() => connect(d, true), 50); }
+    if (fav.keep && dropped && !d.ready && !busy && tries < 3 && performance.now() > nextTry) { tries++; nextTry = performance.now() + [8000, 25000, 60000][tries - 1]; auto = true; setTimeout(() => connect(d, true), 50); }
   }
+  window.desktop?.onBtCode?.((c) => { code = String(c); redraw(); });
   setInterval(() => { if (ready() && !busy && (visible() || fav.addr) && performance.now() - asked > (visible() ? 3000 : 8000)) refresh(); }, 1000);
 
   async function connect(d, quiet = false) {
     if (d.addr === fav.addr && snap?.output && !snap.output.bt) { fav.back = snap.output.id; persist(); }
-    if (quiet) { if (busy) return; busy = { addr: d.addr, text: 'Visszacsatlakozás' }; redraw(); try { await call('connect', d.addr, {}); } catch { /* a következő próba jön, vagy feladja */ } finally { busy = null; await refresh(true); } return; }
-    leaving = false; await run(d.addr, 'Csatlakozás', () => call('connect', d.addr, {}));
+    if (quiet) { if (busy) return; busy = { addr: d.addr, text: 'Visszacsatlakozás' }; redraw(); try { await call('connect', d.addr, { gentle: true }); } catch { /* a következő próba jön, vagy feladja */ } finally { busy = null; await refresh(true); } return; }
+    leaving = auto = false; await run(d.addr, 'Csatlakozás', () => call('connect', d.addr, {}));
   }
   const disconnect = (d) => { leaving = true; dropped = false; return run(d.addr, 'Leválasztás', () => call('disconnect', d.addr, d.addr === fav.addr ? fav.back : '')); };
   // Okos billentyű: csatlakoztat és átteszi rá a hangot; ha már azon szól, leválaszt, és visszaadja az előző kimenetnek
@@ -54,7 +58,7 @@ export function createBluetooth(app) {
     if (!snap) await refresh();
     const d = mine() ?? { addr: fav.addr, name: fav.name, ends: [] };
     if (d.ready && d.main) { await disconnect(d); return; }
-    if (d.ready) { await run(d.addr, 'Hang átváltása', () => call('output', d.ends.find((e) => !e.mic && e.live)?.id ?? '')); osd('headset', d.name, { text: 'Itt szól a hang' }); return; }
+    if (d.ready) { await run(d.addr, 'Hang átváltása', () => call('output', d.out)); osd('headset', d.name, { text: 'Itt szól a hang' }); return; }
     osd('headset', d.name, { text: 'Csatlakozás…' }); await connect(d);
     if (!mine()?.ready) osd('headset', d.name, { text: 'Nem sikerült csatlakozni', tone: '#ff5a4d' });
   }
@@ -64,21 +68,22 @@ export function createBluetooth(app) {
     found = list ? list.filter((d) => !d.paired) : null; redraw();
   }
   async function pair(d) {
-    const done = await run(d.addr, 'Párosítás', () => call('pair', d.addr));
+    code = ''; const done = await run(d.addr, 'Párosítás', () => call('pair', d.addr)); code = '';
     if (!done) return;
-    found = (found ?? []).filter((x) => x.addr !== d.addr); if (!found.length) found = null; toast(`${done.name} párosítva`);
+    found = (found ?? []).filter((x) => x.addr !== d.addr); if (!found.length) found = null; if (done.failed) toast(`${done.name} párosítva, de még nem csatlakozott. ${done.failed}`, true); else toast(`${done.name} párosítva`);
     if (AUDIO.includes(done.kind) && !fav.addr) choose(done);
     redraw();
   }
   function choose(d) { Object.assign(fav, { addr: d.addr, name: d.name, back: snap?.output && !snap.output.bt ? snap.output.id : fav.back }); warned = false; tries = 0; persist(); app.changed(); redraw(); }
   async function forget(d) {
     if (!await app.ask({ title: `Elfelejted ezt: ${d.name}?`, text: 'A párosítás törlődik. Később újra megkeresheted és párosíthatod.', ok: 'Elfelejtés' })) return;
-    await run(d.addr, 'Eltávolítás', () => call('forget', d.addr)); if (fav.addr === d.addr) { Object.assign(fav, { addr: '', name: '', keep: false }); persist(); app.changed(); } redraw();
+    if (!await run(d.addr, 'Eltávolítás', () => call('forget', d.addr))) return;
+    if (fav.addr === d.addr) { Object.assign(fav, { addr: '', name: '', keep: false }); persist(); app.changed(); } redraw();
   }
   async function diagnose() { checks = null; checks = await run('', 'Vizsgálat', () => call('diagnose', fav.addr)) ?? null; redraw(); }
   const FIX = {
     power: ['Bluetooth bekapcsolása', () => run('', 'Bekapcsolás', () => call('power', true))], search: ['Keresés', search], connect: ['Csatlakozás', () => connect(mine())],
-    repair: ['Kapcsolat javítása', () => run(fav.addr, 'Javítás', () => call('repair', fav.addr))], output: ['Hang átváltása', () => run(fav.addr, 'Hang átváltása', () => call('output', mine()?.ends.find((e) => !e.mic && e.live)?.id ?? ''))], music: ['„Csak zene” mód', () => run(fav.addr, 'Átállítás', () => call('calls', fav.addr, false))],
+    repair: ['Kapcsolat javítása', () => run(fav.addr, 'Javítás', () => call('repair', fav.addr))], output: ['Hang átváltása', () => run(fav.addr, 'Hang átváltása', () => call('output', mine()?.out ?? ''))], music: ['„Csak zene” mód', () => run(fav.addr, 'Átállítás', () => call('calls', fav.addr, false))],
   };
   async function copyLog() { try { await navigator.clipboard.writeText(`${JSON.stringify({ adapter: snap?.adapter && { nev: snap.adapter.name, gyarto: snap.adapter.maker }, eszkozok: snap?.devices.map(({ name, kind, connected, paired, ready: r, music, calls, battery, ends }) => ({ name, kind, connected, paired, ready: r, music, calls, battery, vegpontok: ends.map((e) => `${e.mic ? 'mik' : 'ki'}:${e.live ? 'él' : 'nem'}`) })) })}\n${(checks ?? []).map((c) => `[${c.state}] ${c.title}: ${c.text}`).join('\n')}\n${await call('log')}`); toast('Vágólapra másolva'); } catch (e) { toast(e.message, true); } }
 
@@ -102,6 +107,7 @@ export function createBluetooth(app) {
       h('div', { class: 'stack wide' },
         h('div', { class: 'card stack' }, h('div', { class: 'row between' }, h('h2', {}, 'Eszközeid'), h('span', { class: 'soft' }, snap.adapter.name || 'Bluetooth bekapcsolva')), list.length ? h('div', { class: 'device-list' }, list.map((x) => row(x))) : h('p', { class: 'soft' }, 'Még nincs párosított eszközöd.')),
         h('div', { class: 'card stack' }, h('h2', {}, 'Új eszköz'), h('p', { class: 'soft' }, 'Tedd a fejhallgatót párosítás módba: általában a Bluetooth vagy a bekapcsoló gombot kell pár másodpercig nyomva tartani, amíg villogni kezd.'),
+          code && h('p', { role: 'alert' }, 'Írd be ezt az új billentyűzeten, majd nyomj Entert: ', h('b', { class: 'code' }, code)),
           found?.length > 0 && h('div', { class: 'device-list' }, found.map((x) => row(x, true))), found && !found.length && !searching && h('p', {}, 'Nem találtam új eszközt. Ellenőrizd, hogy párosítás módban van-e, és próbáld újra.'),
           h('button', { class: 'cap strong', disabled: !!busy, onclick: search }, searching ? ['Keresés… ', h('span', { id: 'bt-left' }, String(seconds))] : 'Keresés'))),
       h('div', { class: 'stack wide' },
@@ -119,7 +125,7 @@ export function createBluetooth(app) {
     const mark = { ok: 'Rendben', warn: 'Figyelj rá', bad: 'Hiba' };
     return h('div', { class: 'card stack' }, h('h2', {}, 'Hibakeresés'), h('p', { class: 'soft' }, 'Sorban végignézi az adaptert, a párosítást, a hangmeghajtót és a kapcsolatot, és amit tud, egy gombbal meg is javít.'),
       checks && h('ul', { class: 'checks' }, checks.map((c) => h('li', { class: c.state }, h('i', { role: 'img', 'aria-label': mark[c.state] }), h('div', {}, h('b', {}, c.title), h('span', {}, c.text)), c.fix && FIX[c.fix] && h('button', { class: 'cap', disabled: !!busy, onclick: async () => { await FIX[c.fix][1](); if (c.fix !== 'search') await diagnose(); } }, FIX[c.fix][0])))),
-      h('div', { class: 'row' }, h('button', { class: 'cap', disabled: !!busy, onclick: diagnose }, busy?.text === 'Vizsgálat' ? 'Vizsgálat…' : 'Vizsgálat indítása'), fav.addr && snap?.adapter && h('button', { class: 'cap', disabled: !!busy, onclick: FIX.repair[1] }, 'Kapcsolat javítása'), h('button', { class: 'quiet', onclick: copyLog }, 'Napló másolása')));
+      h('div', { class: 'row' }, h('button', { class: 'cap', disabled: !!busy, onclick: diagnose }, busy?.text === 'Vizsgálat' ? 'Vizsgálat…' : 'Vizsgálat indítása'), fav.addr && snap?.adapter && h('button', { class: 'cap', disabled: !!busy, onclick: FIX.repair[1] }, 'Kapcsolat javítása'), h('button', { class: 'quiet', disabled: !!busy, onclick: copyLog }, 'Napló másolása')));
   }
   return { panel, toggle, battery: () => { const d = mine(); return d?.ready && d.battery !== null ? d.battery / 100 : 0; }, status: () => { const d = mine(); return d?.ready ? { name: d.name, battery: d.battery } : null; },
     gameStarted: () => { if (ready() && fav.game && fav.addr && !busy && !mine()?.ready) connect({ addr: fav.addr, name: fav.name }, true); } };

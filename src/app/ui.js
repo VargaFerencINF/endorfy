@@ -11,7 +11,9 @@ export function h(tag, props = {}, ...children) {
   el.append(...children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false));
   return el;
 }
-export const select = (value, options, onchange, props = {}) => h('select', { ...props, onchange: (e) => onchange(e.target.value) },
+// missing: ez látszik, ha a beállított érték már nincs a listában
+export const select = (value, options, onchange, { missing, ...props } = {}) => h('select', { ...props, onchange: (e) => onchange(e.target.value) },
+  missing !== undefined && !options.some(([v]) => String(v) === String(value)) && h('option', { value: '', selected: true, disabled: true }, missing),
   options.map(([v, label]) => h('option', { value: v, selected: String(v) === String(value) }, label)));
 
 export function slider(label, value, [min, max, step], show, oninput) {

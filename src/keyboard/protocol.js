@@ -158,12 +158,11 @@ export class Keyboard {
   // Tartós írás: a BEGIN után az END akkor is kimegy, ha közben hiba volt.
   #transaction(job) {
     return this.exclusive(async () => {
-      await this.#query(CMD.BEGIN, 0);
-      try {
-        return await job();
-      } finally {
-        await this.#query(CMD.END, 0);
-      }
+      let out;
+      // A BEGIN válasza is elveszhet úgy, hogy a billentyűzet már írás módban van: az END ilyenkor is kimegy
+      try { await this.#query(CMD.BEGIN, 0); out = await job(); } catch (e) { await this.#query(CMD.END, 0).catch(() => {}); throw e; }
+      await this.#query(CMD.END, 0);
+      return out;
     });
   }
 
@@ -180,8 +179,12 @@ export class Keyboard {
 
   get base() { return 1 + 0x40 * this.profile; }
 
+  // Él-e még a kapcsolat: egyetlen csomag, nem ír semmit
+  ping() { return this.read(CMD.READ_CONFIG, 0, 1); }
+
   // Csak a megadott bájtokat írja át. parts: [[eltolás, [bájtok]], ...]
   async patchConfig(parts) {
+    await this.refreshConfig(); // Fn-gombokkal közben profilt válthattál: mindig az élő profilba ír
     await this.#transaction(async () => {
       for (const [offset, bytes] of parts) {
         await this.#writeRaw(CMD.WRITE_CONFIG, this.base + offset, Uint8Array.from(bytes));
@@ -216,8 +219,7 @@ export class Keyboard {
   }
 
   endLive() {
-    this.lastFrame = null;
-    return this.exclusive(() => this.#query(CMD.LIVE_END, 0));
+    return this.exclusive(() => { this.lastFrame = null; return this.#query(CMD.LIVE_END, 0); });
   }
 
   // overrides: Map(mátrixhely -> [típus, módosító, kód]); a többi hely gyári marad.

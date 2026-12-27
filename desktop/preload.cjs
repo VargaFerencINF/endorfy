@@ -1,7 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 const on = (channel) => (fn) => ipcRenderer.on(channel, (_, data) => fn(data));
 contextBridge.exposeInMainWorld('desktop', {
-  onKeys: on('keys'), onSystem: on('system'), onApp: on('app'), onHotkey: on('hotkey'), onTray: on('tray'), onQuit: on('quit'), onAudio: on('audio'), onPanic: on('panic'), onClick: on('click'), onGame: on('game'), onSafe: on('safe'),
+  onKeys: on('keys'), onSystem: on('system'), onApp: on('app'), onHotkey: on('hotkey'), onTray: on('tray'), onQuit: on('quit'), onAudio: on('audio'), onPanic: on('panic'), onClick: on('click'), onGame: on('game'), onSafe: on('safe'), onPlaying: on('playing'), onBtCode: on('bt-code'),
   games: (set) => ipcRenderer.invoke('games', set),
   gameSetup: (game, on) => ipcRenderer.invoke('game-setup', { game, on }),
   hubRunning: () => ipcRenderer.invoke('hub-running'),

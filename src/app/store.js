@@ -67,7 +67,7 @@ function cleanExtras(raw) {
     sound: { on: s.on === true, style: Object.hasOwn(SOUND_STYLES, s.style) ? s.style : 'thock', volume: num(s.volume, 5, 100, 50), release: s.release !== false },
     stats: { on: t.on === true, total: num(t.total, 0, Infinity, 0), keys: counts(t.keys), days: counts(t.days) },
     best: counts(raw?.best), slots: counts(raw?.slots), signal: raw?.signal === 'combo' ? 'combo' : 'f13', uploaded: raw?.uploaded ?? {}, display: raw?.display ?? null, timerNuke: raw?.timerNuke === true,
-    mouse: { smart: cleanSmart(raw?.mouse?.smart), saved: cleanSmart(raw?.mouse?.saved ?? raw?.mouse?.smart), unconfirmed: Array.isArray(raw?.mouse?.unconfirmed?.profile) ? { pid: raw.mouse.unconfirmed.pid, profile: raw.mouse.unconfirmed.profile.map((v) => v & 255), saved: cleanSmart(raw.mouse.unconfirmed.saved) } : null, backup: raw?.mouse?.backup ?? {}, off: raw?.mouse?.off === true }, headset: { addr: /^[0-9a-f]{12}$/i.test(raw?.headset?.addr) ? raw.headset.addr : '', name: str(raw?.headset?.name, '', 120), back: str(raw?.headset?.back, '', 600), keep: raw?.headset?.keep === true, game: raw?.headset?.game === true },
+    mouse: { smart: cleanSmart(raw?.mouse?.smart), saved: cleanSmart(raw?.mouse?.saved ?? raw?.mouse?.smart), unconfirmed: Array.isArray(raw?.mouse?.unconfirmed?.profile) ? { pid: raw.mouse.unconfirmed.pid, profile: raw.mouse.unconfirmed.profile.map((v) => v & 255), saved: cleanSmart(raw.mouse.unconfirmed.saved) } : null, backup: raw?.mouse?.backup ?? {}, off: raw?.mouse?.off === true, broken: raw?.mouse?.broken ?? {}, parked: (Array.isArray(raw?.mouse?.parked) ? raw.mouse.parked : [3200]).filter((v) => Number.isInteger(v) && v >= 50 && v <= 32000).slice(-8) }, headset: { addr: /^[0-9a-f]{12}$/i.test(raw?.headset?.addr) ? raw.headset.addr : '', name: str(raw?.headset?.name, '', 120), back: str(raw?.headset?.back, '', 600), keep: raw?.headset?.keep === true, game: raw?.headset?.game === true },
     click: { on: raw?.click?.on !== false, left: Object.hasOwn(CLICK_EFFECTS, raw?.click?.left) ? raw.click.left : 'shot', right: Object.hasOwn(CLICK_EFFECTS, raw?.click?.right) ? raw.click.right : 'boom' }, dpiLight: raw?.dpiLight !== false, osd: { on: raw?.osd?.on !== false, place: ['top', 'top-left', 'top-right', 'bottom', 'bottom-left', 'bottom-right'].includes(raw?.osd?.place) ? raw.osd.place : 'bottom' },
     games: { cs2: raw?.games?.cs2 === true, wrc: raw?.games?.wrc === true, wot: raw?.games?.wot === true, safe: raw?.games?.safe === 'always' ? 'always' : 'auto', apps: (Array.isArray(raw?.games?.apps) ? raw.games.apps : []).filter((a) => typeof a === 'string' && /^[^\\/:*?"<>|]{1,100}\.exe$/i.test(a)).slice(0, 50) }, audioSource: str(raw?.audioSource, 'auto', 600), updates: raw?.updates !== false, hwChanged: raw?.hwChanged === true,
   };
@@ -76,10 +76,17 @@ function cleanExtras(raw) {
 export function load() {
   let raw = null;
   try { raw = JSON.parse(localStorage.getItem(KEY)); } catch { /* sérült adat: tiszta indulás */ }
-  const profiles = (raw?.profiles ?? []).map((p) => { const c = cleanProfile(p, true); c.id = str(p.id, c.id); return c; });
+  // Egy sérült bejegyzés nem viheti magával a többit; az eredeti szöveg külön megmarad
+  let bad = !!raw && raw.profiles !== undefined && !Array.isArray(raw.profiles);
+  const profiles = (Array.isArray(raw?.profiles) ? raw.profiles : []).flatMap((p) => { try { const c = cleanProfile(p, true); c.id = str(p.id, c.id); return [c]; } catch { bad = true; return []; } });
+  let rest; try { rest = cleanExtras(raw); } catch { bad = true; rest = cleanExtras(null); }
+  if (bad) try { localStorage.setItem(`${KEY}-serult`, localStorage.getItem(KEY)); } catch { /* nincs hely a másolatnak */ }
   if (!profiles.length) profiles.push(newProfile('Alap'));
-  return { profiles, current: profiles.some((p) => p.id === raw?.current) ? raw.current : profiles[0].id, legend: ['hu', 'us', 'de'].includes(raw?.legend) ? raw.legend : 'hu', models: raw?.models ?? {}, backups: raw?.backups ?? {}, demo: raw?.demo ?? { model: 'thock', layout: 'ansi' }, ...cleanExtras(raw) };
+  return { profiles, current: profiles.some((p) => p.id === raw?.current) ? raw.current : profiles[0].id, legend: ['hu', 'us', 'de'].includes(raw?.legend) ? raw.legend : 'hu', models: raw?.models ?? {}, backups: raw?.backups ?? {}, demo: raw?.demo ?? { model: 'thock', layout: 'ansi' }, returnTo: typeof raw?.returnTo === 'string' && profiles.some((p) => p.id === raw.returnTo) ? raw.returnTo : null, damaged: bad, ...rest };
 }
+// Más programok JSON fájljai nem profilok
+export const isProfile = (p) => !!p && typeof p === 'object' && !Array.isArray(p) && (['hw', 'paint', 'live'].includes(p.light) || ['hw', 'live', 'keymap', 'paint'].some((k) => p[k] && typeof p[k] === 'object' && !Array.isArray(p[k])) || Array.isArray(p.macros));
+export const STORE_KEY = KEY;
 export function save(state) {
   try { localStorage.setItem(KEY, JSON.stringify(state)); return true; } catch { return false; }
 }
