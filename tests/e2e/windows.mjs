@@ -13,6 +13,10 @@ const until = async (what, fn) => { for (let i = 0; i < 60; i++) { if (await fn(
 const setup = path.resolve('dist', readdirSync('dist').find((f) => f.endsWith('.exe')));
 const dir = path.join(process.env.LOCALAPPDATA, 'Programs', 'Kopogo'), exe = path.join(dir, 'Kopogo.exe');
 
+const screen = (file) => execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object System.Drawing.Bitmap $b.Width,$b.Height; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save('${file}')`]);
+const running = () => execFileSync('tasklist', ['/FI', 'IMAGENAME eq Kopogo.exe', '/NH'], { encoding: 'utf8' }).includes('Kopogo.exe');
+// A telepítő ablaka képernyőképhez, aztán csendes telepítés
+const wizard = spawn(setup, [], { stdio: 'ignore' }); await sleep(9000); screen('dist/telepito.png'); wizard.kill(); await sleep(1000);
 execFileSync(setup, ['/S'], { stdio: 'inherit' });
 await until('telepítve', () => existsSync(exe));
 // A 2.6.0 modja egy korábbi telepítésből: az első indításnak ki kell vennie
@@ -75,7 +79,7 @@ await page.evaluate(() => { window.fired = 0; desktop.onHotkey(() => { window.fi
 const press = (vk, mods = []) => execFileSync('powershell', ['-NoProfile', '-EncodedCommand', Buffer.from(`Add-Type -Namespace N -Name K -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);'; $w=New-Object -ComObject WScript.Shell; [void]$w.AppActivate(${notepad.pid}); Start-Sleep -m 500; ${mods.map((m) => `[N.K]::keybd_event(${m},0,0,[UIntPtr]::Zero);`).join(' ')} [N.K]::keybd_event(${vk},0x64,0,[UIntPtr]::Zero); Start-Sleep -m 60; [N.K]::keybd_event(${vk},0x64,2,[UIntPtr]::Zero); ${mods.map((m) => `[N.K]::keybd_event(${m},0,2,[UIntPtr]::Zero);`).join(' ')}`, 'utf16le').toString('base64')], { stdio: 'inherit' });
 press(0x7c); await sleep(1500);
 console.log('F13 jelzés megérkezett:', await page.evaluate(() => fired), '| üzenet:', await page.locator('#toast').textContent());
-execFileSync('powershell', ['-NoProfile', '-Command', "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object System.Drawing.Bitmap $b.Width,$b.Height; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save('dist/asztal.png')"]);
+screen('dist/asztal.png');
 await page.evaluate(() => desktop.type(' közvetlen').then(() => console.log('ok'), (e) => { window.typeError = e.message; }));
 console.log('közvetlen beírás hibája:', await page.evaluate(() => window.typeError));
 keys('^a^c'); await sleep(500);
@@ -144,6 +148,12 @@ await browser.close().catch(() => {});
 const reset = spawn(exe, ['--reset'], { stdio: 'inherit' }), started = Date.now();
 await until('a Start menüs visszaállítás kilépett', () => reset.exitCode !== null);
 console.log('ok: visszaállítás ideje mp:', Math.round((Date.now() - started) / 1000)); assert.ok(Date.now() - started < 25000);
+// Frissítés futó program mellett: szabályosan kilépteti, telepít, és magától újraindítja
+const before = spawn(exe, [], { stdio: 'ignore' }); await sleep(5000); assert.ok(running());
+execFileSync(setup, ['/S', '/RUN'], { stdio: 'inherit' });
+await until('frissítéskor a régi példány kilépett', () => before.exitCode !== null || before.signalCode !== null); console.log('ok: kilépési kód:', before.exitCode); assert.equal(before.exitCode, 0, 'szabályosan lépett ki');
+await until('frissítés után magától újraindult', running);
+await sleep(3000); spawn(exe, ['--quit'], { stdio: 'ignore' }); await until('a --quit kiléptette', () => !running());
 notepad.kill();
 
 execFileSync(path.join(dir, 'Eltavolitas.exe'), ['/S']);

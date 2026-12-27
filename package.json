@@ -1,6 +1,6 @@
 {
   "name": "kopogo",
-  "version": "2.9.0",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,6 +9,7 @@
     "installer": "node scripts/build-installer.mjs"
   },
   "devDependencies": {
+    "@fontsource-variable/instrument-sans": "^6.0.0",
     "@fontsource/barlow": "^5.0.0",
     "@fontsource/barlow-semi-condensed": "^5.0.0",
     "esbuild": "^0.25.0",

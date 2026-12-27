@@ -1,5 +1,13 @@
 # Változások
 
+## 3.0.0 (2026-12-27)
+
+- **Teljesen új felület.** Az ablak fejléce egybeolvad a programmal: ott a profilválasztó és az eszközök állapota is. A billentyűzet fénye beleragyog a fejlécbe és a menübe, a kiemelőszín mindig az éppen látható fényhez igazodik.
+- A billentyűzet rajza oldalanként méreteződik: a fényeknél és a kiosztásnál nagy, a beállításoknál kicsi. Az effekt beállításai görgetés közben is szem előtt maradnak.
+- **Frissítés egy gombbal**: a program letölti az új változatot, ellenőrzi, telepíti, és újraindul.
+- **Új telepítő**: sötét, egyetlen gombnyomás. Frissítéskor szabályosan kilépteti a futó programot, így a fények és az eszközök nem maradnak félállapotban.
+- Az ablak megjegyzi a méretét és a helyét. Új ikon, rendes értesítések a Windowsban.
+
 ## 2.9.0 (2026-12-27)
 
 - **A tankok eltalálják az egeret**: ha kattintasz, a lövedék kirepül a billentyűzet jobb szélén, és pont akkor robban az egér, amikor odaér. A Tanklövés 2 csöve a célpont felé is fordul. A többi csatás jelenetben is az egér robban.

@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('desktop', {
   hotkeys: (list) => ipcRenderer.invoke('hotkeys', list),
   tray: (info) => ipcRenderer.send('tray-info', info),
   panicStart: () => ipcRenderer.send('panic-start'),
+  onUpdate: on('update'), update: () => ipcRenderer.invoke('update'),
   quitReady: () => ipcRenderer.send('quit-ready'),
   open: (target) => ipcRenderer.invoke('open', target),
   type: (text) => ipcRenderer.invoke('type', text),

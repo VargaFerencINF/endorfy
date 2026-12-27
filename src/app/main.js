@@ -189,7 +189,7 @@ function paintScreen(colors, now) {
   if (now - lampAt > 400) { // a kezelőszervek a billentyűzet átlagos fényszínét veszik fel, olvasható világosságban
     lampAt = now;
     const c = weight ? sum.map((v) => v / weight) : [200, 200, 220], max = Math.max(...c, 1);
-    document.documentElement.style.setProperty('--lamp', rgbToHex(c.map((v) => 150 + (v / max) * 105)));
+    document.documentElement.style.setProperty('--lamp', rgbToHex(c.map((v) => 122 + (v / max) * 133)));
   }
 }
 
@@ -479,22 +479,29 @@ const HINTS = {
   paint: 'Kattints vagy húzd végig az egeret a billentyűkön. Jobb gombbal törölsz. A program nélkül csak mentés után marad meg.',
   live: desktop ? 'Az élő effekt addig fut, amíg a Kopogó fut, a háttérben is. Utána visszatér a billentyűzet saját fénye.' : 'Az élő effekt addig fut, amíg ez az ablak nyitva van. Utána visszatér a billentyűzet saját fénye.',
   keys: 'Válaszd ki a billentyűt vagy a tekerőt, amelyiknek más feladatot adnál.',
-  macros: 'A makrókat a Kiosztás fülön rendelheted billentyűhöz.', auto: '', extras: '', settings: '', mouse: '', games: '',
+  macros: 'A makrókat a Kiosztás fülön rendelheted billentyűhöz.', auto: 'Profil- és fényváltás magától, amikor kell.', extras: 'Hangok, időzítő, játékok és statisztika.', settings: '', mouse: 'Logitech G102 és G203 LIGHTSYNC.', games: 'A játék eseményei a billentyűzeten.',
 };
 // Újrarajzolás után a fókusz ugyanarra a vezérlőre kerül vissza, így billentyűzetről is kezelhető marad.
 const focusName = (el) => `${el.tagName}|${el.getAttribute('aria-label') ?? el.textContent}`;
+// A csúszka kitöltött része a gombjáig ér
+const fillRange = (el) => el.style.setProperty('--p', `${((el.value - el.min) / (el.max - el.min || 1)) * 100}%`);
+addEventListener('input', (e) => { if (e.target.type === 'range') fillRange(e.target); });
 function render() {
   const focused = document.activeElement?.closest?.('#panel, #views') ? focusName(document.activeElement) : null;
   const p = profile();
   clearTiles();
   $('profile').replaceChildren(...state.profiles.map((x) => h('option', { value: x.id, selected: x.id === p.id }, x.name)));
   $('profile-delete').disabled = state.profiles.length < 2;
-  $('views').replaceChildren(...Object.entries(VIEWS).map(([id, name]) => h('button', { class: 'nav-item', pressed: id === view, onclick: () => { stopRecording(); extras.endGame(); view = id; render(); scrollTo(0, 0); } }, icon(id), name)));
+  $('views').replaceChildren(...Object.entries(VIEWS).map(([id, name]) => h('button', { class: `nav-item${{ keys: ' group', auto: ' group', settings: ' last' }[id] ?? ''}`, title: name, 'aria-label': name, pressed: id === view, onclick: () => { stopRecording(); extras.endGame(); view = id; render(); $('scroll').scrollTop = 0; scrollTo(0, 0); } }, icon(id), name)));
+  document.body.dataset.size = ['mouse', 'games', 'macros', 'auto', 'settings'].includes(view) ? 'small' : view === 'keys' || p.light === 'paint' ? 'big' : 'mid';
+  $('title').textContent = VIEWS[view];
+  $('mouse-status').hidden = !mouse.connected(); $('mouse-status').className = 'status on'; $('mouse-status').textContent = 'G102';
   $('hint').textContent = HINTS[view === 'light' ? p.light : view];
   $('panel').replaceChildren(...{ light: lightPanel, mouse: mouse.panel, games: gamesPanel, keys: keysPanel, macros: macrosPanel, auto: extras.autoPanel, extras: extras.extrasPanel, settings: settingsPanel }[view]().filter(Boolean));
   $('mouse').hidden = !mouse.connected() && view !== 'mouse';
   drawLegends();
   syncDesktop();
+  document.querySelectorAll('input[type="range"]').forEach(fillRange);
   if (focused) [...document.querySelectorAll('#panel button, #panel select, #panel input, #views button')].find((el) => focusName(el) === focused)?.focus({ preventScroll: true });
 }
 
@@ -865,12 +872,28 @@ async function loadReleases(quiet) {
   if (view === 'settings' && !(quiet && document.activeElement?.matches('input, select, textarea'))) render();
 }
 $('update').onclick = () => { stopRecording(); extras.endGame(); view = 'settings'; render(); document.querySelector('.releases')?.scrollIntoView({ block: 'center' }); };
+const openUpdate = $('update').onclick;
+$('update').onclick = () => (desktop?.update ? updateDialog() : openUpdate());
+// Frissítés egy gombbal: letölti, ellenőrzi, telepíti, és újraindul. A profilok megmaradnak.
+function updateDialog() {
+  const x = latest(), dlg = $('dialog'); if (!x) return;
+  const bar = h('div', { class: 'progress', role: 'progressbar', 'aria-label': 'Letöltés', hidden: true }), note = h('p', { class: 'soft' }, 'A program letölti, ellenőrzi és telepíti, majd újraindul. A profiljaid megmaradnak.'), later = h('button', { class: 'cap', type: 'button', onclick: () => dlg.close() }, 'Később');
+  const go = h('button', { class: 'cap strong', type: 'button', onclick: async () => {
+    go.disabled = later.disabled = true; bar.hidden = false; note.className = 'soft'; note.textContent = 'Letöltés…';
+    updating = ({ done, total, stage }) => { if (total) bar.style.setProperty('--p', `${(done / total) * 100}%`); note.textContent = stage === 'install' ? 'Telepítés, mindjárt újraindul…' : `Letöltés: ${Math.round(done / 1048576)} / ${Math.round(total / 1048576)} MB`; };
+    try { await desktop.update(); } catch (e) { note.className = 'error'; note.textContent = clean(e); bar.hidden = true; go.disabled = later.disabled = false; go.textContent = 'Újra'; }
+  } }, 'Frissítés és újraindítás');
+  dlg.replaceChildren(h('form', { method: 'dialog' }, h('h2', {}, `Kopogó ${x.version}`), h('ul', { tabindex: 0 }, x.notes.map((n) => h('li', {}, n))), note, bar, h('div', { class: 'row' }, go, later)));
+  dlg.onclose = null; dlg.oncancel = (e) => { if (go.disabled) e.preventDefault(); }; dlg.showModal(); go.focus();
+}
+let updating = null;
+const clean = (e) => String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 function releasesCard() {
   return h('div', { class: 'card releases' }, h('h2', {}, 'Változatok'),
     h('p', {}, `Ez a ${VERSION} változat.`, releases && (latest() ? ` A legújabb a ${latest().version}.` : ' Nincs ennél újabb.')),
-    h('div', { class: 'row' }, h('button', { class: 'cap', onclick: () => loadReleases() }, 'Keresés most'), h('button', { class: 'cap', onclick: () => openPage(RELEASES_URL) }, 'Megnyitás a GitHubon'),
-      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: state.updates, onchange: (e) => { state.updates = e.target.checked; persist(); } }), 'Indításkor nézze meg, van-e újabb')),
-    h('p', { class: 'soft' }, 'Magától soha nem tölt le és nem telepít semmit.'),
+    h('div', { class: 'row' }, latest() && desktop?.update && h('button', { class: 'cap strong', onclick: updateDialog }, `Frissítés erre: ${latest().version}`), h('button', { class: 'cap', onclick: () => loadReleases() }, 'Keresés most'), h('button', { class: 'cap', onclick: () => openPage(RELEASES_URL) }, 'Megnyitás a GitHubon'),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: state.updates, onchange: (e) => { state.updates = e.target.checked; persist(); } }), 'Nézze meg magától, van-e újabb')),
+    h('p', { class: 'soft' }, 'Csak szól, ha van új. Letölteni és telepíteni mindig te indítod.'),
     releaseError && h('p', { class: 'error' }, releaseError),
     releases?.map((x) => h('details', { open: x === releases[0] }, h('summary', {}, h('b', {}, x.version), h('span', { class: 'soft' }, x.date), x.version === VERSION && h('span', {}, 'ez fut most'), newer(x.version, VERSION) && h('span', { class: 'new' }, 'új')),
       h('ul', {}, x.notes.map((n) => h('li', {}, n))), h('button', { class: 'quiet', onclick: () => openPage(x.url) }, `A ${x.version} oldala`))));
@@ -1014,6 +1037,7 @@ async function startDesktop() {
     } else if (!rule) returnTo = null;
     if (view === 'auto' && !document.activeElement?.matches('input, select')) render();
   });
+  desktop.onUpdate?.((x) => updating?.(x));
   desktop.onPanic?.(panic);
   desktop.onQuit(async () => {
     persist();
@@ -1073,4 +1097,5 @@ checkOutput().then(() => source && render()).catch(() => {});
 refreshSlots(); buildBoard(); render(); setStatus();
 if (desktop) startDesktop().catch(fail);
 if (navigator.hid) { autoAttach(); mouse.auto(); }
+setInterval(() => { if (state.updates && !document.hidden) loadReleases(true); }, 6 * 3600000);
 if (state.updates) setTimeout(() => loadReleases(true), 2500);

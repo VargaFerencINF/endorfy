@@ -1,8 +1,9 @@
-const { app, BrowserWindow, Tray, Menu, session, ipcMain, shell, dialog, globalShortcut, desktopCapturer, screen, powerMonitor, nativeImage } = require('electron');
+const { app, BrowserWindow, Tray, Menu, session, ipcMain, shell, dialog, globalShortcut, desktopCapturer, screen, powerMonitor, nativeImage, nativeTheme, net } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
-const { execFile } = require('node:child_process');
+const { execFile, spawn } = require('node:child_process');
+const updater = require('./updater.cjs');
 
 const games = require('./games.cjs');
 
@@ -11,7 +12,8 @@ let win32 = null;
 if (process.platform === 'win32') { try { win32 = require('./win32.cjs'); } catch (e) { console.error('A Windows-funkciók nem érhetők el:', e); } }
 
 if (process.env.KOPOGO_DATA) app.setPath('userData', process.env.KOPOGO_DATA);
-if (!app.requestSingleInstanceLock()) app.exit(0);
+// --quit: a telepítő kéri meg a futó programot, hogy szabályosan álljon le
+if (!app.requestSingleInstanceLock() || process.argv.includes('--quit')) app.exit(0);
 app.setAppUserModelId('hu.kopogo.app');
 
 let win, tray, quitting = false, displayId = null, trayInfo = { profiles: [], current: null, dark: false };
@@ -73,13 +75,33 @@ function drawTray() {
 }
 
 /* ---------- Ablak ---------- */
+// Az ablak ott és akkorában nyílik, ahol legutóbb bezártad, ha az a képernyő még megvan
+const boundsFile = () => path.join(app.getPath('userData'), 'meret.json');
+function savedBounds() {
+  try {
+    const b = JSON.parse(fs.readFileSync(boundsFile(), 'utf8'));
+    if (![b.x, b.y, b.width, b.height].every(Number.isInteger)) return null;
+    const area = screen.getDisplayMatching(b).workArea, seen = Math.min(b.x + b.width, area.x + area.width) - Math.max(b.x, area.x);
+    return seen > 200 && b.y >= area.y - 10 && b.y < area.y + area.height - 100 ? { x: b.x, y: b.y, width: Math.min(b.width, area.width), height: Math.min(b.height, area.height), max: b.max === true } : null;
+  } catch { return null; }
+}
+let boundsTimer = null;
+function keepBounds() {
+  clearTimeout(boundsTimer);
+  boundsTimer = setTimeout(() => { if (win && !win.isDestroyed() && !win.isMinimized()) try { fs.writeFileSync(boundsFile(), JSON.stringify({ ...win.getNormalBounds(), max: win.isMaximized() })); } catch { /* a következő mozdításkor újra */ } }, 500);
+}
+const BACK = '#17181b';
 function createWindow(hidden) {
+  const { max, ...bounds } = savedBounds() ?? { width: 1320, height: 900 };
   win = new BrowserWindow({
-    width: 1320, height: 940, minWidth: 420, minHeight: 480, show: false, backgroundColor: '#35303d', title: 'Kopogó',
+    ...bounds, minWidth: 760, minHeight: 560, show: false, backgroundColor: BACK, title: 'Kopogó',
+    titleBarStyle: 'hidden', titleBarOverlay: { color: '#00000000', symbolColor: '#c9ccd3', height: 48 }, // a fejléc a felület része, csak a három ablakgomb a Windowsé
     icon: path.join(__dirname, 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' },
   });
   win.removeMenu();
+  if (max) win.once('show', () => win.maximize());
+  for (const e of ['resize', 'move', 'maximize', 'unmaximize']) win.on(e, keepBounds);
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.webContents.on('render-process-gone', () => { every('audio', false); win32?.audio.stop(); if (quitting) app.exit(0); else win.reload(); });
@@ -104,7 +126,7 @@ function panic() { if (panicStart()) send('panic'); }
 ipcMain.on('panic-start', panicStart);
 // A felület jelzi, ha végzett; ez indításkori (--reset) és gombos visszaállításnál is kiléptet
 ipcMain.on('quit-ready', () => app.exit(0));
-app.on('second-instance', (_, args) => { if (args.includes('--reset')) panic(); else if (win) show(); });
+app.on('second-instance', (_, args) => { if (args.includes('--reset')) panic(); else if (args.includes('--quit')) app.quit(); else if (win) show(); });
 app.on('window-all-closed', () => app.quit());
 // Kilépéskor a felület még visszaadja a fényeket a billentyűzetnek.
 app.on('before-quit', (e) => {
@@ -118,8 +140,15 @@ app.on('before-quit', (e) => {
   send('quit');
 });
 
+// A Windows csak így írja a program nevét és ikonját az értesítésekre
+function markShortcut() {
+  const link = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Kopogó.lnk');
+  try { if (fs.existsSync(link) && shell.readShortcutLink(link).appUserModelId !== 'hu.kopogo.app') shell.writeShortcutLink(link, 'update', { target: process.execPath, appUserModelId: 'hu.kopogo.app' }); } catch (e) { console.error('Parancsikon:', e.message); }
+}
 app.whenReady().then(() => {
   loadPrefs();
+  nativeTheme.themeSource = 'dark';
+  if (process.platform === 'win32') markShortcut();
   const ses = session.defaultSession, ours = (d) => d?.vendorId === VENDOR_ID || (d?.vendorId === 0x046d && [0xc092, 0xc09d].includes(d.productId)); // billentyűzet, illetve G102/G203 egér
   ses.setPermissionCheckHandler((_, permission) => ['hid', 'media', 'clipboard-sanitized-write', 'notifications'].includes(permission));
   ses.setPermissionRequestHandler((_, permission, done) => done(['media', 'display-capture', 'clipboard-sanitized-write', 'notifications'].includes(permission)));
@@ -197,6 +226,18 @@ handle('game-setup', async ({ game, on }) => {
   else if (game === 'wrc') games.setWrc(app.getPath('documents'), !!on);
 });
 handle('type', (text) => { if (safe) throw new Error('Védett játék fut, ezért most nem írok be szöveget.'); if (!win32) throw new Error('Szöveget csak Windowson tud beírni.'); return win32.typeText(String(text).slice(0, 5000), () => !!safe); });
+let updating = false;
+handle('update', async () => {
+  if (process.platform !== 'win32') throw new Error('A frissítés a telepített Windows-programban működik.');
+  if (updating) throw new Error('A frissítés már fut.');
+  updating = true;
+  try {
+    const file = await updater.download({ current: app.getVersion(), fetch: (url, o) => net.fetch(url, { ...o, credentials: 'omit' }), dir: path.join(app.getPath('temp'), 'kopogo-frissites'), progress: (x) => send('update', x) });
+    // Csendben telepít, majd újraindítja a programot; addig ez szabályosan kilép, és visszaadja a fényeket
+    spawn(file, ['/S', '/RUN'], { detached: true, stdio: 'ignore' }).unref();
+    setTimeout(() => app.quit(), 400);
+  } finally { updating = false; }
+});
 handle('pick-file', async () => (await dialog.showOpenDialog(win, { title: 'Mit indítson a billentyű?', properties: ['openFile', 'dontAddToRecent'], buttonLabel: 'Kiválasztás' })).filePaths[0] ?? null);
 // A hangkimenet figyelése: null leállítja, üres szöveg az alapértelmezett kimenet
 handle('audio', (id) => {

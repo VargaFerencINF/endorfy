@@ -28,7 +28,7 @@ const appDir = path.join(out, 'resources', 'app');
 await mkdir(appDir, { recursive: true });
 run(process.execPath, [path.join(root, 'scripts/build-web.mjs')], { cwd: root });
 await cp(path.join(dist, 'kopogo.html'), path.join(appDir, 'kopogo.html'));
-for (const f of ['main.cjs', 'preload.cjs', 'win32.cjs', 'games.cjs']) await cp(path.join(here, f), path.join(appDir, f));
+for (const f of ['main.cjs', 'preload.cjs', 'win32.cjs', 'games.cjs', 'updater.cjs']) await cp(path.join(here, f), path.join(appDir, f));
 await cp(path.join(assets, 'icon.png'), path.join(appDir, 'icon.png'));
 await writeFile(path.join(appDir, 'package.json'), JSON.stringify({ name: 'kopogo', productName: 'Kopogo', version, main: 'main.cjs' }));
 run('x86_64-w64-mingw32-gcc', ['-shared', '-O2', '-s', '-Wall', '-Wextra', '-o', path.join(appDir, 'win32.node'), path.join(here, 'win32.c'), '-luser32', '-lole32', '-loleaut32', '-luuid']);
@@ -47,10 +47,11 @@ await rename(path.join(out, 'electron.exe'), path.join(out, 'Kopogo.exe'));
 
 // Az eltávolító pontosan azt törli, amit telepítettünk
 const files = [], dirs = [];
-const walk = async (dir) => { for (const e of await readdir(path.join(out, dir), { withFileTypes: true })) { const p = path.join(dir, e.name); if (e.isDirectory()) { dirs.push(p); await walk(p); } else files.push(p); } };
+let bytes = 0;
+const walk = async (dir) => { for (const e of await readdir(path.join(out, dir), { withFileTypes: true })) { const p = path.join(dir, e.name); if (e.isDirectory()) { dirs.push(p); await walk(p); } else { files.push(p); bytes += (await stat(path.join(out, p))).size; } } };
 await walk('');
 const win = (p) => `"$INSTDIR\\${p.replaceAll('/', '\\')}"`, list = path.join(dist, 'files.nsh');
 await writeFile(list, `${[...files.map((f) => `Delete ${win(f)}`), ...dirs.reverse().map((d) => `RMDir ${win(d)}`)].join('\n')}\n`);
 const target = path.join(dist, `Kopogo-telepito-${version}.exe`);
-run('makensis', ['-V2', ...(process.env.FAST === '1' ? ['-DFAST'] : []), `-DVERSION=${version}`, `-DSOURCE=${out}`, `-DFILELIST=${list}`, `-DOUT=${target}`, path.join(here, 'installer.nsi')], { cwd: here });
+run('makensis', ['-V2', ...(process.env.FAST === '1' ? ['-DFAST'] : []), `-DVERSION=${version}`, `-DSOURCE=${out}`, `-DFILELIST=${list}`, `-DOUT=${target}`, `-DSIZE=${Math.round(bytes / 1024)}`, path.join(here, 'installer.nsi')], { cwd: here });
 console.log(`${target}: ${((await stat(target)).size / 1048576).toFixed(1)} MB`);
