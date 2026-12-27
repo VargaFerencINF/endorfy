@@ -1,0 +1,56 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { GamingMouse, crc16, decodeDpi, effectParams, memory } from '../../src/mouse/protocol.js';
+import { decodeButton, encodeButton } from '../../src/mouse/buttons.js';
+import { mouseZones } from '../../src/mouse/lights.js';
+import { FakeMouse } from '../helpers/fake-mouse.js';
+const open = async (o) => { const d = new FakeMouse(o), m = new GamingMouse(d, { timeout: 60 }); await m.open(); return [m, d]; };
+
+test('CRC-CCITT ismert értéke', () => assert.equal(crc16(new TextEncoder().encode('123456789'), 9), 0x29b1));
+test('csatlakozás csak olvas, és kiolvassa a beállításokat', async () => {
+  for (const size of [255, 256]) {
+    const [m, d] = await open({ size });
+    assert.equal(d.writes, 0); assert.equal(d.control, 0);
+    assert.deepEqual(m.dpiRange, { min: 200, max: 8000, step: 50 }); assert.deepEqual(m.rates, [1, 2, 4, 8]);
+    assert.deepEqual(memory.levels(m.profile), [400, 800, 1600, 3200]); assert.equal(await m.currentDpi(), 800);
+    assert.deepEqual(decodeButton(memory.button(m.profile, 5)), { type: 'special', code: 5 });
+  }
+});
+test('mentés: csak a kért bájtok változnak, érvényes ellenőrző összeggel', async () => {
+  const [m, d] = await open(), before = d.sectors.get(1).slice(), p = m.profile.slice();
+  memory.setLevels(p, [600, 1200], 1, 0); memory.setButton(p, 3, encodeButton({ type: 'key', mods: 1, usage: 6 }));
+  await m.saveProfile(p);
+  const after = d.sectors.get(1), diff = [...after].flatMap((v, i) => (v === before[i] ? [] : [i]));
+  assert.ok(diff.every((i) => (i >= 1 && i < 13) || (i >= 44 && i < 48) || i >= 253), String(diff));
+  assert.equal(crc16(after, 253), (after[253] << 8) | after[254]); assert.deepEqual(memory.levels(m.profile), [600, 1200]); assert.equal(d.writes, 1);
+});
+test('üres memória és G HUB-mód: a gyári alapból indul, és saját memóriára vált', async () => {
+  const [m, d] = await open({ empty: true, hostMode: true });
+  assert.deepEqual(memory.levels(m.profile), [400, 800, 1600, 3200]); assert.equal(d.mode, 2);
+  await m.saveProfile(m.profile.slice());
+  assert.equal(d.mode, 1); assert.deepEqual([...d.sectors.get(0).subarray(0, 4)], [0, 1, 1, 0]); assert.equal(m.used, true);
+});
+test('bal kattintás nélkül nem ment', async () => {
+  const [m, d] = await open(), p = m.profile.slice(); memory.setButton(p, 0, encodeButton({ type: 'off' }));
+  await assert.rejects(m.saveProfile(p), /bal kattintás/); assert.equal(d.writes, 0);
+});
+test('sérült írást észrevesz', async () => {
+  const [m, d] = await open(), set = d.sectors.set.bind(d.sectors); d.sectors.set = (k, v) => { v[9] ^= 1; return set(k, v); };
+  await assert.rejects(m.saveProfile(m.profile.slice()), /visszaolvasva eltér/);
+});
+test('zónák és effektek', async () => {
+  const [m, d] = await open(); await m.setZones([[1, 2, 3], [4, 5, 6], [7, 8, 9]]);
+  assert.deepEqual(d.shown, { 1: [1, 2, 3], 2: [4, 5, 6], 3: [7, 8, 9] });
+  await m.setEffect({ mode: 'wave', period: 0x1234, brightness: 50, right: false }); assert.deepEqual(d.effect.slice(8, 13), [0x34, 6, 50, 0x12, 1]);
+  assert.deepEqual([...effectParams({ mode: 'static', color: [9, 8, 7] })].slice(0, 13), [0, 1, 9, 8, 7, 2, 0, 0, 0, 0, 0, 0, 1]);
+  await m.releaseLights(); assert.equal(d.control, 0);
+});
+test('válasz nélkül hibát ad, nem akad el', async () => { const [m, d] = await open(); d.sendReport = async () => {}; await assert.rejects(m.currentDpi(), /nem válaszolt/); });
+test('gombok oda-vissza', () => {
+  for (const a of [{ type: 'click', bit: 16 }, { type: 'key', mods: 2, usage: 9 }, { type: 'raw', code: [0x30, 0x83, 1] }, { type: 'special', code: 7 }, { type: 'off' }, { type: 'unknown', bytes: [0, 3, 0, 9] }]) assert.deepEqual(decodeButton(encodeButton(a)), a);
+  assert.deepEqual(decodeDpi(Uint8Array.of(0, 0, 200, 0xe0, 50, 31, 64, 0, 0)), { min: 200, max: 8000, step: 50 });
+});
+test('közös fény: a billentyűzet harmadait követi', () => {
+  const keys = Array.from({ length: 30 }, (_, i) => ({ id: i, x: i / 29 })), z = mouseZones(new Map(keys.map((k) => [k.id, k.x < 0.33 ? [255, 0, 0] : k.x > 0.67 ? [0, 0, 255] : [0, 0, 0]])), keys);
+  assert.ok(z[0][0] > 240 && z[0][2] < 10); assert.deepEqual(z[1], [0, 0, 0]); assert.ok(z[2][2] > 240);
+});

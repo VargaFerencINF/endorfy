@@ -25,8 +25,8 @@ export function slotKeys(n, signal) {
   return `${['', 'Control+', 'Control+Alt+'][Math.floor(n / 12)]}F${13 + (n % 12)}`;
 }
 // Minden okos billentyű minden profilban ugyanazt a jelzőkódot kapja, így profilváltáskor nem kell újra feltölteni.
-export function assignSlots(profiles, old, signal) {
-  const used = new Set(profiles.flatMap((p) => Object.entries(p.keymap).filter(([, a]) => a.type === 'smart').map(([id]) => id)));
+export function assignSlots(profiles, old, signal, extra = []) {
+  const used = new Set([...extra, ...profiles.flatMap((p) => Object.entries(p.keymap).filter(([, a]) => a.type === 'smart').map(([id]) => id))]);
   const slots = {}, taken = new Set(), max = SLOT_COUNT[signal];
   for (const id of used) if (Number.isInteger(old[id]) && old[id] < max && !taken.has(old[id])) { slots[id] = old[id]; taken.add(old[id]); }
   for (const id of used) {

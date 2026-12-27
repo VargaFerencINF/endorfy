@@ -45,3 +45,19 @@ Más parancsot a program szándékosan nem küld. Firmware-t nem ír.
 ## Makrók
 
 16 bájtos fejléc (`AA 55`, teljes hossz, darabszám), majd a makrók kezdőcímei. Minden makró a leütések számával és két nulla bájttal kezdődik, utána eseményenként 4 bájt: szünet ezredmásodpercben (2 bájt), típus (`0A` billentyű, `09` módosító, lenyomáskor `80` hozzáadva) és kód.
+
+# Az egér protokollja
+
+A G102 / G203 LIGHTSYNC (`046D:C092`, `046D:C09D`) a Logitech HID++ 2.0 protokollját beszéli. A leírás a Solaar, a libratbag és az OpenRGB nyilvános munkájára épül; a kód saját.
+
+Minden üzenet 20 bájtos: `11 FF`, a funkció sorszáma, a hívás száma (felső 4 bit) és az azonosítónk (alsó 4 bit), majd 16 bájt adat. A funkciók sorszáma egerenként eltérhet, ezért a program csatlakozáskor kérdezi le.
+
+| Funkció | Mire való |
+| --- | --- |
+| `2201` | DPI-tartomány és pillanatnyi DPI |
+| `8060` | választható lekérdezési gyakoriságok |
+| `8071` | beépített fényeffektek, és hogy ki vezérli a fényt |
+| `8081` | a három fényzóna élő színei |
+| `8100` | beépített memória: DPI-fokozatok, gombok, gyakoriság |
+
+A memória írása előtt a program a teljes profilt kiolvassa, csak a kért bájtokat írja át, CRC-CCITT összeggel zárja, majd visszaolvasva ellenőrzi. Bal kattintás nélküli kiosztást nem ment.

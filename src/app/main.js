@@ -2,9 +2,10 @@ import { MODELS, FACTORY_CODES } from '../keyboard/models.js';
 import { Keyboard, VENDOR_ID, USAGE_PAGE, CFG, macroBytes } from '../keyboard/protocol.js';
 import { LIVE_EFFECTS, HARDWARE_MODES, palette, ramp, hsl, hexToRgb, rgbToHex, compileFormula } from '../lights/effects.js';
 import { LEGENDS, MODIFIERS, MEDIA, SHORTCUTS, MACRO_MODES, PRODUCTS, usageLabel, usageName, usageList, encodeAction, describeAction, shortAction, codeUsage, eventUsage, textToEvents, releaseHeld } from '../keyboard/keys.js';
-import { MusicAnalyser } from '../lights/music.js';
+import { MusicAnalyser, spectrum } from '../lights/music.js';
 import { h, select, slider, toast, ask, download } from './ui.js';
 import { createExtras, assignSlots, slotCode, slotKeys, isNight } from '../extras/extras.js';
+import { createMouse } from '../mouse/panel.js';
 import { clearTiles, drawTiles, tile } from './gallery.js';
 import { RELEASES_URL, VERSION, fetchReleases, newer } from './updates.js';
 import { load, save, newProfile, newMacro, cleanProfile } from './store.js';
@@ -209,6 +210,7 @@ async function tick() {
   }
   paintScreen(shown ?? colors, now);
   drawTiles(keys, now);
+  mouse.tick(colors, keys, now, dark || (native() && !!state.auto.sleep && system.idle >= state.auto.sleep * 60));
   const wantLive = kb && !busy && (override || p.light === 'live' || p.light === 'paint');
   if (sending || !kb || busy) return;
   sending = true;
@@ -231,18 +233,46 @@ const clock = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMess
 /* ---------- Hang és képernyő ---------- */
 function stopSource() {
   sourceTry++;
-  source?.stream.getTracks().forEach((t) => t.stop());
+  if (source?.kind === 'native' || nativeAsked) { nativeAsked = false; desktop.audio(null).catch(() => {}); }
+  source?.stream?.getTracks().forEach((t) => t.stop());
   source?.audio?.close();
   source = null; input.screen = null; input.music.reset(); input.bands = input.music.bands;
 }
-let sourceTry = 0;
-async function startSource(kind) {
+// Mire van most szükség: 'audio', 'screen' vagy semmire. A zenére villogó egér is kérhet hangot.
+const currentNeed = () => (profile().light === 'live' && LIVE_EFFECTS[profile().live.effect]?.needs) || (mouse.needsAudio() ? 'audio' : null);
+let sourceTry = 0, nativeAsked = false, outputs = [], mics = [];
+const nativeAudio = () => native() && !!desktop.audio;
+// A választható hangforrások: Windowson minden kimenet, és mindenhol a mikrofonok
+async function listSources() {
+  if (nativeAudio()) outputs = await desktop.outputs().catch(() => []);
+  mics = (await navigator.mediaDevices.enumerateDevices().catch(() => [])).filter((d) => d.kind === 'audioinput' && !['default', 'communications'].includes(d.deviceId));
+}
+const audioChoices = () => [['auto', nativeAudio() ? `Automatikus: ami az alapértelmezett kimeneten szól${outputs.find((o) => o.main) ? ` (${outputs.find((o) => o.main).name})` : ''}` : 'A gépen szóló hang (megosztással)'],
+  ...outputs.map((o) => [`out:${o.id}`, `Kimenet: ${o.name}${o.peak > 0.001 ? ' (most szól)' : ''}`]), ...mics.map((m, i) => [`mic:${m.deviceId}`, `Mikrofon: ${m.label || i + 1}`]), ...(mics.length ? [] : [['mic:', 'Mikrofon']])];
+// A kiválasztott hangforrás elindítása
+async function startAudio() {
+  const pick = state.audioSource;
+  if (pick.startsWith('mic:')) return startSource('mic', pick.slice(4));
+  if (!nativeAudio()) return startSource('system');
+  stopSource();
+  const attempt = ++sourceTry, id = pick.startsWith('out:') ? pick.slice(4) : '';
+  if (id && !(await desktop.outputs()).some((o) => o.id === id)) { state.audioSource = 'auto'; toast('A korábban választott hangkimenet most nem érhető el, ezért az alapértelmezettet figyelem.', true); return startAudio(); }
+  nativeAsked = true;
+  if (!await desktop.audio(id)) { nativeAsked = false; throw new Error('Nem sikerült elindítani a hang figyelését. Indítsd újra a Kopogót.'); }
+  if (attempt !== sourceTry || currentNeed() !== 'audio') { nativeAsked = false; await desktop.audio(null); return undefined; }
+  await listSources();
+  const o = outputs.find((x) => (id ? x.id === id : x.main));
+  source = { kind: 'native', an: true, label: o?.name ?? 'a gép hangkimenete', data: new Uint8Array(1024), packet: null };
+  render();
+  return undefined;
+}
+async function startSource(kind, micId) {
   stopSource();
   const attempt = ++sourceTry;
-  const stream = kind === 'mic' ? await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } })
+  const stream = kind === 'mic' ? await navigator.mediaDevices.getUserMedia({ audio: { ...(micId ? { deviceId: { exact: micId } } : {}), echoCancellation: false, noiseSuppression: false, autoGainControl: false } })
     : await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: kind === 'screen' ? 20 : 1 }, ...(desktop ? {} : { systemAudio: 'include' }), audio: kind === 'system' ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false } : false });
   // Ha közben másik effektre váltottál, ez a megosztás már nem kell
-  if (attempt !== sourceTry || profile().light !== 'live' || (LIVE_EFFECTS[profile().live.effect]?.needs === 'screen') !== (kind === 'screen')) { stream.getTracks().forEach((t) => t.stop()); return; }
+  if (attempt !== sourceTry || !currentNeed() || (currentNeed() === 'screen') !== (kind === 'screen')) { stream.getTracks().forEach((t) => t.stop()); return; }
   if (kind === 'screen') {
     const video = h('video', { muted: true }); video.muted = true; video.srcObject = stream; await video.play();
     const c = h('canvas', { width: 40, height: 14 });
@@ -261,6 +291,14 @@ function readSource() {
   if (source?.video) {
     source.ctx.drawImage(source.video, 0, 0, 40, 14);
     input.screen = source.ctx.getImageData(0, 0, 40, 14);
+  } else if (source?.kind === 'native') {
+    const p = source.packet, meter = $('music-level'), note = $('music-note');
+    if (!p) return;
+    source.packet = null;
+    input.music.update(spectrum(p.samples, source.data), p.rate / p.samples.length, performance.now() / 1000);
+    input.bands = input.music.bands;
+    if (meter) meter.value = Math.min(1, Math.max(...input.bands));
+    if (note) note.textContent = p.state === 2 ? `Ezt a kimenetet most nem tudom figyelni (${p.fault}). Válassz másikat a listából.` : '';
   } else if (source?.an) {
     source.an.getByteFrequencyData(source.data);
     input.music.update(source.data, source.audio.sampleRate / source.an.fftSize, performance.now() / 1000);
@@ -295,6 +333,7 @@ async function attach(device) {
     await next.close().catch(() => {});
     throw e;
   } finally { busy = false; }
+  if (lostOnce) { lostOnce = false; toast('A billentyűzet újra csatlakozott.'); }
   buildBoard(); render(); setStatus();
   if (state.hwChanged) hwChanged();
 }
@@ -305,7 +344,7 @@ function adoptConfig() {
   p.hw = { mode: c[CFG.MODE], brightness: Math.min(4, c[CFG.BRIGHTNESS]), speed: Math.max(0, 4 - c[CFG.SPEED]), direction: c[CFG.DIRECTION] ? 1 : 0, random: c[CFG.RANDOM] !== 0, color: rgbToHex([...c.subarray(CFG.COLOR, CFG.COLOR + 3)]) };
 }
 // Alvásból ébredés vagy elakadás után magától újra próbálkozik, amíg te nem választottad le.
-let retryTimer = null;
+let retryTimer = null, lostOnce = false;
 function retryLater() {
   clearInterval(retryTimer);
   retryTimer = setInterval(async () => {
@@ -317,7 +356,7 @@ async function dropDevice(message) {
   const old = kb;
   if (!old) return;
   kb = null; liveOn = false;
-  if (message) retryLater();
+  if (message) { lostOnce = true; retryLater(); }
   await old?.close().catch(() => {});
   if (message) toast(message, true);
   buildBoard(); render(); setStatus();
@@ -370,8 +409,9 @@ function hwChanged() {
 }
 
 /* ---------- Nézetek ---------- */
-const VIEWS = { light: 'Fények', keys: 'Kiosztás', macros: 'Makrók', auto: 'Automatika', extras: 'Extrák', settings: 'Beállítások' };
+const VIEWS = { light: 'Fények', mouse: 'Egér', keys: 'Kiosztás', macros: 'Makrók', auto: 'Automatika', extras: 'Extrák', settings: 'Beállítások' };
 const ICONS = {
+  mouse: '<rect x="6.5" y="3" width="11" height="18" rx="5.5"/><path d="M12 6.5v3.5"/>',
   light: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>', keys: '<rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h.01M12 10h.01M17 10h.01M8 14h8"/>',
   macros: '<path d="M8 5v14l11-7z"/>', auto: '<path d="M4 8h11l-3-3M20 16H9l3 3"/>', extras: '<path d="M12 4l2.3 5 5.2.6-3.9 3.6 1.1 5.3L12 15.8 7.3 18.5l1.1-5.3L4.5 9.6 9.7 9z"/>', settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
 };
@@ -381,7 +421,7 @@ const HINTS = {
   paint: 'Kattints vagy húzd végig az egeret a billentyűkön. Jobb gombbal törölsz. A program nélkül csak mentés után marad meg.',
   live: desktop ? 'Az élő effekt addig fut, amíg a Kopogó fut, a háttérben is. Utána visszatér a billentyűzet saját fénye.' : 'Az élő effekt addig fut, amíg ez az ablak nyitva van. Utána visszatér a billentyűzet saját fénye.',
   keys: 'Válaszd ki a billentyűt vagy a tekerőt, amelyiknek más feladatot adnál.',
-  macros: 'A makrókat a Kiosztás fülön rendelheted billentyűhöz.', auto: '', extras: '', settings: '',
+  macros: 'A makrókat a Kiosztás fülön rendelheted billentyűhöz.', auto: '', extras: '', settings: '', mouse: '',
 };
 // Újrarajzolás után a fókusz ugyanarra a vezérlőre kerül vissza, így billentyűzetről is kezelhető marad.
 const focusName = (el) => `${el.tagName}|${el.getAttribute('aria-label') ?? el.textContent}`;
@@ -393,7 +433,8 @@ function render() {
   $('profile-delete').disabled = state.profiles.length < 2;
   $('views').replaceChildren(...Object.entries(VIEWS).map(([id, name]) => h('button', { class: 'nav-item', pressed: id === view, onclick: () => { stopRecording(); extras.endGame(); view = id; render(); scrollTo(0, 0); } }, icon(id), name)));
   $('hint').textContent = HINTS[view === 'light' ? p.light : view];
-  $('panel').replaceChildren(...{ light: lightPanel, keys: keysPanel, macros: macrosPanel, auto: extras.autoPanel, extras: extras.extrasPanel, settings: settingsPanel }[view]().filter(Boolean));
+  $('panel').replaceChildren(...{ light: lightPanel, mouse: mouse.panel, keys: keysPanel, macros: macrosPanel, auto: extras.autoPanel, extras: extras.extrasPanel, settings: settingsPanel }[view]().filter(Boolean));
+  $('mouse').hidden = !mouse.connected() && view !== 'mouse';
   drawLegends();
   syncDesktop();
   if (focused) [...document.querySelectorAll('#panel button, #panel select, #panel input, #views button')].find((el) => focusName(el) === focused)?.focus({ preventScroll: true });
@@ -475,9 +516,8 @@ function livePanel(p) {
     h('div', { class: 'stack card' },
       h('h2', {}, fx.name),
       h('p', { class: 'soft' }, fx.hint),
-      fx.needs && h('div', { class: 'row' }, source ? h('button', { class: 'cap', onclick: () => { stopSource(); render(); } }, 'Megosztás leállítása')
-        : (fx.needs === 'screen' ? [['screen', 'Képernyő megosztása']] : [['system', 'A gépen szóló hang'], ['mic', 'Mikrofon']]).map(([k, name]) => h('button', { class: 'cap strong', onclick: guard(() => startSource(k)) }, name))),
-      fx.needs === 'audio' && source && h('div', { class: 'meter' }, h('meter', { id: 'music-level', min: 0, max: 1, value: 0, 'aria-label': 'Bejövő hang' }), h('p', { class: 'soft' }, source.kind === 'mic' ? 'Bejövő hang a mikrofonból.' : `Bejövő hang innen: ${outputName || 'a gép hangkimenete'}. Ha a sáv nem mozog, itt nem szól semmi.`)),
+      fx.needs === 'screen' && h('div', { class: 'row' }, source ? h('button', { class: 'cap', onclick: () => { stopSource(); render(); } }, 'Megosztás leállítása') : h('button', { class: 'cap strong', onclick: guard(() => startSource('screen')) }, 'Képernyő megosztása')),
+      fx.needs === 'audio' && audioPicker(),
       fx.scene && h('button', { class: 'cap strong', onclick: () => extras.playScene(l.effect) }, 'Lejátszás hanggal'),
       fx.reactive && !native() && h('p', { class: 'soft' }, 'Böngészőben csak az ebben az ablakban leütött billentyűkre reagál. A telepített program minden leütést észrevesz.'),
       fx.needs === 'screen' && displays.length > 1 && h('label', { class: 'row' }, 'Melyik képernyő', select(state.display ?? displays.find((d) => d.primary)?.id, displays.map((d) => [d.id, d.name]), (v) => { state.display = Number(v); desktop.useDisplay(state.display); stopSource(); persist(); render(); })),
@@ -505,6 +545,16 @@ function livePanel(p) {
         p.light = 'paint'; p.paintBright = 100; stopSource(); persist(); render(); toast('A pillanatkép átkerült a Festésbe');
       } }, 'Pillanatkép a Festésbe')),
   ];
+}
+// Hangforrás választó: a Fények és az Egér oldalon is ez látszik
+function audioPicker() {
+  const choices = audioChoices();
+  if (!choices.some(([v]) => v === state.audioSource)) choices.push([state.audioSource, 'Korábban választott, most nem elérhető']);
+  return h('div', { class: 'stack wide' },
+    h('label', { class: 'stack wide' }, 'Hangforrás', select(state.audioSource, choices, (v) => { state.audioSource = v; persist(); startAudio().catch(fail); }, { 'aria-label': 'Hangforrás' })),
+    source?.an ? [h('div', { class: 'meter' }, h('meter', { id: 'music-level', min: 0, max: 1, value: 0, 'aria-label': 'Bejövő hang' }), h('p', { class: 'soft' }, `Ezt hallom: ${source.kind === 'mic' ? 'mikrofon' : source.label || outputName || 'a gép hangja'}. Ha a sáv nem mozog, válassz másik forrást.`), h('p', { class: 'error', id: 'music-note' })),
+      h('div', { class: 'row' }, h('button', { class: 'quiet', onclick: () => listSources().then(render) }, 'Lista frissítése'), h('button', { class: 'quiet', onclick: () => { stopSource(); render(); } }, 'Figyelés leállítása'))]
+      : h('button', { class: 'cap strong', onclick: guard(startAudio) }, 'Figyelés indítása'));
 }
 function codeEditor(l) {
   return h('div', { class: 'stack wide' },
@@ -589,7 +639,7 @@ function macroAssign(a, p, put) {
 }
 function keysChanged() { refreshSlots(); persist(); render(); }
 function refreshSlots() {
-  try { state.slots = assignSlots(state.profiles, state.slots, state.signal); } catch (e) { fail(e); }
+  try { state.slots = assignSlots(state.profiles, state.slots, state.signal, Object.keys(state.mouse.smart).map((i) => `m${i}`)); } catch (e) { fail(e); }
 }
 // A feltöltött állapot lenyomata: ebből tudja, hogy van-e mit feltölteni.
 const signature = (p) => JSON.stringify([p.keymap, Object.values(p.keymap).some((a) => a.type === 'macro') ? p.macros : 0, Object.entries(p.keymap).filter(([, a]) => a.type === 'smart').map(([id]) => slotCode(state.slots[id] ?? 0, state.signal))]);
@@ -801,7 +851,7 @@ async function checkOutput() {
   const key = main ? `${main.groupId}|${main.label}` : '', changed = outputKey !== null && key !== outputKey;
   outputKey = key; outputName = (main?.label ?? '').replace(/^(Default|Alapértelmezett) - /, '');
   if (changed && desktop && (!source || source.kind === 'system')) { stopSource(); resumed = ''; }
-  if (changed) render();
+  if (changed) listSources().then(render);
 }
 navigator.mediaDevices?.addEventListener('devicechange', () => setTimeout(() => checkOutput().catch(() => {}), 500));
 function syncDesktop() {
@@ -814,14 +864,17 @@ function syncDesktop() {
   };
   if (JSON.stringify(next) !== JSON.stringify(watching)) { watching = next; desktop.watch(next); }
   desktop.tray({ profiles: state.profiles.map(({ id, name }) => ({ id, name })), current: state.current, dark });
-  const list = Object.entries(p.keymap).filter(([id, a]) => a.type === 'smart' && state.slots[id] !== undefined).map(([id]) => ({ id, keys: slotKeys(state.slots[id], state.signal) }));
+  const list = Object.entries(p.keymap).filter(([id, a]) => a.type === 'smart' && state.slots[id] !== undefined).map(([id]) => id).concat(Object.keys(state.mouse.smart).map((i) => `m${i}`)).filter((id) => state.slots[id] !== undefined).map((id) => ({ id, keys: slotKeys(state.slots[id], state.signal) }));
   if (JSON.stringify(list) !== hotkeysKey) {
     hotkeysKey = JSON.stringify(list);
-    desktop.hotkeys(list).then((failed) => { if (failed.length) toast(`Egy másik program már használja a jelét ennek: ${failed.map((id) => factoryName(Number(id))).join(', ')}. A Beállításokban válts jelzést.`, true); });
+    desktop.hotkeys(list).then((failed) => { if (failed.length) toast(`Egy másik program már használja a jelét ennek: ${failed.map((id) => (id.startsWith('m') ? 'egérgomb' : factoryName(Number(id)))).join(', ')}. A Beállításokban válts jelzést.`, true); });
   }
   // A hang és a képernyő megosztása itt kérdés nélkül újraindulhat.
-  const want = live && fx?.needs ? `${state.current}/${l.effect}` : '';
-  if (!want) resumed = ''; else if (!source && resumed !== want) { resumed = want; desktop.resume(); }
+  const need = currentNeed(), want = need ? `${state.current}/${live && fx?.needs ? l.effect : 'eger'}/${need}` : '';
+  if (!want) resumed = ''; else if (!source && resumed !== want) {
+    resumed = want;
+    if (need === 'audio' && (nativeAudio() || state.audioSource.startsWith('mic:'))) startAudio().catch(fail); else desktop.resume();
+  }
 }
 function setDark(v) { dark = v; render(); }
 async function startDesktop() {
@@ -831,7 +884,7 @@ async function startDesktop() {
   if (displays.some((d) => d.id === state.display)) desktop.useDisplay(state.display); else state.display = null;
   desktop.onKeys(({ down, up }) => { down.forEach(keyDown); up.forEach(keyUp); });
   desktop.onSystem((s) => { system = s; });
-  desktop.onHotkey(guard((id) => extras.runSmart(profile().keymap[id])));
+  desktop.onHotkey(guard((id) => extras.runSmart(id.startsWith('m') ? state.mouse.smart[id.slice(1)] : profile().keymap[id])));
   desktop.onTray((m) => { if (m.profile) switchProfile(m.profile); else setDark(m.dark); });
   desktop.onApp((name) => {
     if (name === 'kopogo.exe') return;
@@ -848,17 +901,28 @@ async function startDesktop() {
   });
   desktop.onQuit(async () => {
     busy = true; persist();
+    await mouse.quit();
     try { if (kb) { if (liveOn) await kb.endLive(); await kb.close(); } } catch { /* a billentyűzet magától is visszaáll */ }
     desktop.quitReady();
   });
-  addEventListener('kopogo-resume', () => { const need = LIVE_EFFECTS[profile().live.effect]?.needs; if (need && !source) startSource(need === 'screen' ? 'screen' : 'system').catch((e) => fail(need === 'audio' ? new Error('Nem sikerült a gép hangját figyelni. Ellenőrizd, hogy van-e bekapcsolt hangkimenet a Windowsban.') : e)); });
+  desktop.onAudio?.((packet) => { if (source?.kind === 'native') source.packet = packet; });
+  addEventListener('kopogo-resume', async () => {
+    const need = currentNeed();
+    if (!need || source) return;
+    // A képernyő figyelése néha csak másodszorra indul el
+    for (let i = 0; i < 2; i++) try { return void await (need === 'screen' ? startSource('screen') : startAudio()); } catch (e) { console.warn(e); await new Promise((done) => setTimeout(done, 700)); }
+    fail(new Error(need === 'screen' ? 'Nem sikerült a képernyőt figyelni. Kattints a Képernyő megosztása gombra, vagy válassz másik képernyőt.' : 'Nem sikerült a gép hangját figyelni. Válassz másik hangforrást.'));
+  });
   render();
 }
 const extras = createExtras({ state, persist, render, profile, switchProfile, stopSource, setDark, isDark: () => dark, native, ask, usageName: (u) => usageName(u, state.legend), hslHex: (...a) => rgbToHex(hsl(...a)) });
+const mouse = createMouse({ state, persist, render, fail, input, profile, refreshSlots, ask, keyEditor, slotCode: (id) => (state.slots[id] === undefined ? null : slotCode(state.slots[id], state.signal)), smartEditor: extras.smartEditor, describe: (a) => describeAction(a, [], state.legend), hearing: () => !!source?.an, audioPicker });
+$('mouse').onclick = () => { stopRecording(); extras.endGame(); view = 'mouse'; render(); };
 navigator.getBattery?.().then((b) => { battery = b; }).catch(() => {});
 clock.onmessage = tick;
+listSources().then(render).catch(() => {});
 checkOutput().then(() => source && render()).catch(() => {});
 refreshSlots(); buildBoard(); render(); setStatus();
 if (desktop) startDesktop().catch(fail);
-if (navigator.hid) autoAttach();
+if (navigator.hid) { autoAttach(); mouse.auto(); }
 if (state.updates) setTimeout(() => loadReleases(true), 2500);

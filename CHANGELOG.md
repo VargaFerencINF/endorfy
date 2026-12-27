@@ -1,5 +1,14 @@
 # Változások
 
+## 2.4.0 (2026-12-27)
+
+- **Logitech G102 / G203 LIGHTSYNC egér**: a G HUB nélkül állítható a fénye, a DPI-fokozatai, a lekérdezési gyakorisága és mind a hat gombja.
+- **Közös fényezés**: az egér a billentyűzettel együtt világít minden effektben, jelenetben, zenére és játékban. Külön fényt is kaphat, és le is kapcsolható.
+- Az egér gombjai okos gombok is lehetnek: programot nyitnak, szöveget írnak, profilt váltanak, jelenetet indítanak.
+- A DPI és a gombok az egér saját memóriájába kerülnek, így a program nélkül is megmaradnak. Az eredeti beállítás egy gombbal visszatölthető.
+- **Választható hangforrás**: automatikus, bármelyik hangkimenet vagy mikrofon. A lista jelzi, melyik kimeneten szól most valami.
+- Javítva: a zenefigyelés már nem a képernyőmegosztáson múlik, így megszűnt a „Could not start video source” hiba.
+
 ## 2.3.0 (2026-12-27)
 
 - **Tankpárbaj**: két tank lő egymásra a billentyűzet két széléről, a vesztes felrobban.

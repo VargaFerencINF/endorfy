@@ -1,7 +1,9 @@
 const { contextBridge, ipcRenderer } = require('electron');
 const on = (channel) => (fn) => ipcRenderer.on(channel, (_, data) => fn(data));
 contextBridge.exposeInMainWorld('desktop', {
-  onKeys: on('keys'), onSystem: on('system'), onApp: on('app'), onHotkey: on('hotkey'), onTray: on('tray'), onQuit: on('quit'),
+  onKeys: on('keys'), onSystem: on('system'), onApp: on('app'), onHotkey: on('hotkey'), onTray: on('tray'), onQuit: on('quit'), onAudio: on('audio'),
+  audio: (id) => ipcRenderer.invoke('audio', id),
+  outputs: () => ipcRenderer.invoke('outputs'),
   watch: (what) => ipcRenderer.send('watch', what),
   hotkeys: (list) => ipcRenderer.invoke('hotkeys', list),
   tray: (info) => ipcRenderer.send('tray-info', info),

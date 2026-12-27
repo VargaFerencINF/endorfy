@@ -1,0 +1,181 @@
+// Az egér: kapcsolat, fény, DPI, gombok és mentés a saját memóriájába.
+import { h, select, slider, toast } from '../app/ui.js';
+import { hexToRgb, hsl } from '../lights/effects.js';
+import { DPI_LEVELS, GamingMouse, MOUSE_PRODUCTS, MOUSE_USAGE_PAGE, MOUSE_VENDOR, memory } from './protocol.js';
+import { BUTTON_NAMES, CLICKS, MOUSE_MEDIA, SPECIAL, decodeButton, describeButton, encodeButton } from './buttons.js';
+import { OWN_EFFECTS, mouseZones, ownZones } from './lights.js';
+
+const SVG = `<svg viewBox="0 0 100 172" aria-hidden="true">
+<g class="halo"><path data-zone="0" d="M13 96c0 30 6 50 22 61"/><path data-zone="1" d="M35 157c9 6 21 6 30 0"/><path data-zone="2" d="M65 157c16-11 22-31 22-61"/></g>
+<path class="body" d="M50 7C27 7 15 24 14 52c-1 22-3 34-1 52 3 34 16 60 37 60s34-26 37-60c2-18 0-30-1-52C85 24 73 7 50 7z"/>
+<path class="line" d="M50 8v18M50 48v22M17 72c10-4 21-3 33-2 12-1 23-2 33 2"/><rect class="wheel" x="45" y="26" width="10" height="22" rx="5"/><rect class="line" x="46" y="54" width="8" height="8" rx="3"/><path class="line" d="M12 84l1 13M13 102l2 12"/>
+<g class="strip"><path data-zone="0" d="M13 96c0 30 6 50 22 61"/><path data-zone="1" d="M35 157c9 6 21 6 30 0"/><path data-zone="2" d="M65 157c16-11 22-31 22-61"/></g></svg>`;
+const LIGHTS = [['sync', 'Együtt a billentyűzettel'], ['own', 'Saját élő fény'], ['hw', 'Beépített effekt'], ['off', 'Kikapcsolva']];
+const HW = { cycle: 'Színkör', wave: 'Hullám', breathing: 'Lélegzés', mix: 'Színkeverés', static: 'Állandó' };
+
+export function createMouse(app) {
+  const { state, persist, render, input } = app;
+  let ms = null, busy = false, sending = false, tried = false, off = false, warned = false, draft = null, dpi = 0, picked = null, shownEffect = '', last = '', repeat = 0, lastAt = 0;
+  const holder = document.getElementById('mouse');
+  holder.innerHTML = SVG;
+  const paths = [...holder.querySelectorAll('[data-zone]')];
+  const light = () => app.profile().mouse;
+  const dirty = () => !!(ms?.info && draft && draft.some((v, i) => i < draft.length - 2 && v !== ms.profile[i]));
+
+  /* ---------- Kapcsolat ---------- */
+  const filters = MOUSE_PRODUCTS.map((productId) => ({ vendorId: MOUSE_VENDOR, productId, usagePage: MOUSE_USAGE_PAGE }));
+  const matches = (d) => d.vendorId === MOUSE_VENDOR && MOUSE_PRODUCTS.includes(d.productId) && (d.collections ?? []).some((c) => c.usagePage === MOUSE_USAGE_PAGE);
+  async function attach(device) {
+    if (ms || busy) return;
+    busy = true;
+    const next = new GamingMouse(device);
+    try {
+      await next.open();
+      dpi = next.index.dpi ? await next.currentDpi() : 0;
+      ms = next; off = false; tried = true; shownEffect = ''; last = '';
+      if (ms.info) { draft = ms.profile.slice(); state.mouse.backup[device.productId] ??= [...ms.profile]; }
+      persist();
+    } catch (e) { await next.close().catch(() => {}); throw e; } finally { busy = false; }
+    render();
+  }
+  async function auto() {
+    if (ms || busy || off || !navigator.hid) return;
+    try { const d = (await navigator.hid.getDevices()).find(matches); if (d) await attach(d); } catch (e) { if (!warned) { warned = true; app.fail(e); } }
+  }
+  async function connect() {
+    warned = false;
+    const [d] = await navigator.hid.requestDevice({ filters });
+    if (d) await attach(d);
+  }
+  async function drop(message) {
+    const old = ms; if (!old) return;
+    ms = null; draft = null; picked = null;
+    await old.close().catch(() => {});
+    if (message) toast(message, true);
+    render();
+  }
+  async function disconnect() {
+    off = true;
+    try { if (ms.owned && light().light !== 'hw') await ms.releaseLights(); } catch { /* magától is visszaáll */ }
+    await drop();
+  }
+  navigator.hid?.addEventListener('disconnect', (e) => { if (ms?.device === e.device) drop('Az egér lecsatlakozott.'); });
+  navigator.hid?.addEventListener('connect', () => setTimeout(auto, 500));
+  setInterval(auto, 5000);
+
+  /* ---------- Fény ---------- */
+  function preview(m, t) {
+    const w = m.hw, c = hexToRgb(w.color), k = w.brightness / 100, s = t * (5000 / w.period) * 0.2;
+    return [0, 1, 2].map((i) => (w.mode === 'static' ? c : w.mode === 'breathing' ? c.map((v) => v * Math.sin(Math.PI * (s % 1)) ** 2) : hsl(s + (w.mode === 'cycle' ? 0 : i * (w.right ? -0.12 : 0.12)))).map((v) => v * k));
+  }
+  function tick(colors, keys, now, dark) {
+    const m = light(), t = now / 1000;
+    const zones = dark || m.light === 'off' ? [[0, 0, 0], [0, 0, 0], [0, 0, 0]] : m.light === 'sync' ? mouseZones(colors, keys).map((c) => c.map((v) => Math.round((v * m.bright) / 100))) : m.light === 'own' ? ownZones(m, t * m.speed, input) : preview(m, t);
+    if (!document.hidden && !holder.hidden) for (const p of paths) p.style.stroke = `rgb(${zones[p.dataset.zone].map((v) => 34 + Math.round(v * 0.867))})`;
+    if (!ms || busy || sending) return;
+    const effect = m.light === 'hw' && !dark ? JSON.stringify(m.hw) : '';
+    let job = null;
+    if (effect) { if (effect !== shownEffect) job = async () => { await ms.setEffect({ ...m.hw, color: hexToRgb(m.hw.color) }); shownEffect = effect; last = ''; }; } else {
+      const key = zones.join();
+      // Az egér egy képkockát késik, ezért változás után még kétszer elküldi az utolsót
+      if (key !== last) repeat = 2; else if (repeat > 0) repeat--; else if (now - lastAt < 1000) return;
+      job = async () => { await ms.setZones(zones); last = key; lastAt = now; shownEffect = ''; };
+    }
+    if (!job) return;
+    sending = true;
+    job().catch((e) => drop(`Megszakadt a kapcsolat az egérrel: ${e.message}`)).finally(() => { sending = false; });
+  }
+  async function quit() { if (ms) { busy = true; try { if (ms.owned && light().light !== 'hw') await ms.releaseLights(); await ms.close(); } catch { /* kilépéskor nincs teendő */ } } }
+
+  /* ---------- Mentés ---------- */
+  async function save(next = draft, done = 'Az egér beállításai elmentve') {
+    if (!ms || busy) return;
+    busy = true;
+    try { await ms.saveProfile(next); draft = ms.profile.slice(); if (ms.index.dpi) dpi = await ms.currentDpi(); toast(done); } catch (e) { app.fail(e); } finally { busy = false; }
+    persist(); render();
+  }
+  function restore() {
+    const old = state.mouse.backup[ms.device.productId];
+    if (!old || old.length !== ms.info.size) { toast('Ehhez az egérhez nincs mentett eredeti beállítás.', true); return; }
+    state.mouse.smart = {}; app.refreshSlots();
+    save(Uint8Array.from(old), 'Az egér eredeti beállításai visszaállítva');
+  }
+  // Az okos gombok jelkódja a Beállításokban változhat: ilyenkor a tervezet is követi
+  function syncSmart() {
+    if (!draft || !ms?.info) return;
+    for (const i of Object.keys(state.mouse.smart)) { const code = app.slotCode(`m${i}`); if (code) memory.setButton(draft, Number(i), encodeButton({ type: 'key', mods: code[1], usage: code[2] })); }
+  }
+
+  /* ---------- Felület ---------- */
+  const setting = (title, text, control) => h('div', { class: 'setting' }, h('span', {}, title), h('p', { class: 'soft' }, text), control);
+  const color = (value, set, label) => h('input', { type: 'color', value, 'aria-label': label, oninput: (e) => { set(e.target.value); persist(); } });
+  function lightCard() {
+    const m = light(), w = m.hw, percent = (v) => `${v}%`;
+    const body = {
+      sync: () => [h('p', { class: 'soft' }, 'Az egér három fényzónája a billentyűzet bal, középső és jobb harmadát követi. Minden effekt, jelenet, zene és játék átmegy rá.'), slider('Fényerő', m.bright, [5, 100, 5], percent, (v) => { m.bright = v; persist(); })],
+      own: () => [h('div', { class: 'choices' }, Object.entries(OWN_EFFECTS).map(([id, name]) => h('button', { class: 'cap', pressed: m.effect === id, onclick: () => { m.effect = id; persist(); render(); } }, name))),
+        m.effect === 'static' ? h('div', { class: 'row' }, ['Bal', 'Közép', 'Jobb'].map((n, i) => h('label', { class: 'row' }, n, color(m.zones[i], (v) => { m.zones[i] = v; }, `${n} zóna színe`))))
+          : m.effect !== 'spectrum' && h('div', { class: 'row' }, 'Színek', m.stops.map((c, i) => color(c, (v) => { m.stops[i] = v; }, `Egér ${i + 1}. szín`))),
+        m.effect === 'flash' && app.audioPicker(),
+        !['static', 'flash'].includes(m.effect) && slider('Sebesség', m.speed, [0.2, 4, 0.1], (v) => `${v.toFixed(1)}×`, (v) => { m.speed = v; persist(); }), slider('Fényerő', m.bright, [5, 100, 5], percent, (v) => { m.bright = v; persist(); })],
+      hw: () => [h('div', { class: 'choices' }, Object.entries(HW).map(([id, name]) => h('button', { class: 'cap', pressed: w.mode === id, onclick: () => { w.mode = id; persist(); render(); } }, name))),
+        ['static', 'breathing'].includes(w.mode) && h('label', { class: 'row' }, 'Szín', color(w.color, (v) => { w.color = v; }, 'Egér színe')),
+        w.mode !== 'static' && [slider('Sebesség', 21 - w.period / 1000, [1, 20, 1], (v) => `${v}/20`, (v) => { w.period = (21 - v) * 1000; persist(); }), slider('Fényerő', w.brightness, [5, 100, 5], percent, (v) => { w.brightness = v; persist(); })],
+        w.mode === 'wave' && h('div', { class: 'row' }, 'Irány', [[true, 'Jobbra'], [false, 'Balra']].map(([v, n]) => h('button', { class: 'cap', pressed: w.right === v, onclick: () => { w.right = v; persist(); render(); } }, n))),
+        h('p', { class: 'soft' }, 'Az egér maga futtatja, a Kopogó bezárása után is megmarad, amíg ki nem húzod.'),
+        ms?.info && ['static', 'breathing', 'cycle'].includes(w.mode) && h('button', { class: 'cap', onclick: () => { memory.setLight(draft, { ...w, color: hexToRgb(w.color) }); render(); toast('Bekerült a tervezetbe. A mentéshez kattints lent a Mentés az egérre gombra.'); } }, 'Ezt jegyezze meg az egér is')],
+      off: () => [h('p', { class: 'soft' }, 'Az egér sötét marad, amíg a Kopogó fut.')],
+    };
+    return h('div', { class: 'card stack' }, h('h2', {}, 'Fény'), h('div', { class: 'segments', role: 'group', 'aria-label': 'Egér fénye' }, LIGHTS.map(([id, name]) => h('button', { class: 'segment', pressed: m.light === id, onclick: () => { m.light = id; persist(); render(); } }, name))), body[m.light]());
+  }
+  function dpiCard() {
+    const list = memory.levels(draft), start = memory.start(draft), shift = memory.shift(draft), r = ms.dpiRange ?? { min: 200, max: 8000, step: 50 };
+    const put = (l, s = start, x = shift) => { memory.setLevels(draft, l, s, x); render(); };
+    const snap = (v) => Math.max(r.min, Math.min(r.max, Math.round(v / r.step) * r.step));
+    return h('div', { class: 'card stack' }, h('h2', {}, 'DPI'), h('p', { class: 'soft' }, `Most: ${dpi} DPI. A DPI gombbal lépkedhetsz a fokozatok között.`),
+      h('div', { class: 'levels' }, list.map((v, i) => {
+        const box = h('input', { type: 'number', min: r.min, max: r.max, step: r.step, value: v, 'aria-label': `${i + 1}. fokozat DPI`, onchange: (e) => put(list.map((x, j) => (j === i ? snap(Number(e.target.value) || v) : x))) });
+        return h('div', { class: 'level' }, h('b', {}, `${i + 1}.`),
+          h('input', { type: 'range', min: r.min, max: r.max, step: r.step, value: v, 'aria-label': `${i + 1}. fokozat csúszka`, oninput: (e) => { box.value = e.target.value; }, onchange: (e) => put(list.map((x, j) => (j === i ? Number(e.target.value) : x))) }), box,
+          h('label', { class: 'check' }, h('input', { type: 'radio', name: 'dpi-start', checked: i === start, onchange: () => put(list, i) }), 'Induló'),
+          h('label', { class: 'check' }, h('input', { type: 'radio', name: 'dpi-shift', checked: i === shift, onchange: () => put(list, start, i) }), 'Célzó'),
+          list.length > 1 && h('button', { class: 'quiet', 'aria-label': `${i + 1}. fokozat törlése`, onclick: () => put(list.filter((_, j) => j !== i), start > i ? start - 1 : start, shift > i ? shift - 1 : shift) }, 'Törlés'));
+      })),
+      list.length < DPI_LEVELS && h('button', { class: 'cap', onclick: () => put([...list, snap(Math.min(r.max, list.at(-1) * 2))]) }, 'Fokozat hozzáadása'),
+      h('p', { class: 'soft' }, 'A célzó fokozat akkor él, amíg nyomva tartod a hozzá rendelt gombot. A gombot lent, a Gomboknál állíthatod be.'),
+      ms.rates?.length > 0 && setting('Lekérdezési gyakoriság', 'Milyen sűrűn jelenti az egér a mozgást.', select(memory.rate(draft), ms.rates.map((x) => [x, `${1000 / x} Hz`]), (v) => { memory.setRate(draft, Number(v)); render(); }, { 'aria-label': 'Egér lekérdezési gyakorisága' })));
+  }
+  function buttonsCard() {
+    const count = Math.min(ms.info.buttons, BUTTON_NAMES.length), action = (i) => state.mouse.smart[i] ?? decodeButton(memory.button(draft, i));
+    const describe = (i) => { const a = action(i); return a.type === 'smart' ? app.describe(a) : describeButton(a, state.legend); };
+    return h('div', { class: 'card stack' }, h('h2', {}, 'Gombok'), h('div', { class: 'mouse-buttons' }, Array.from({ length: count }, (_, i) => h('button', { class: 'mouse-button', pressed: picked === i, onclick: () => { picked = picked === i ? null : i; render(); } }, h('b', {}, BUTTON_NAMES[i]), h('span', {}, describe(i))))),
+      picked === null ? h('p', { class: 'soft' }, 'Válaszd ki a gombot, amelyiknek más feladatot adnál.') : editor(picked, action(picked)));
+  }
+  function editor(i, a) {
+    const put = (next) => {
+      if (next.type === 'smart') { state.mouse.smart[i] = next; app.refreshSlots(); if (!app.slotCode(`m${i}`)) { delete state.mouse.smart[i]; return; } syncSmart(); } else { if (state.mouse.smart[i]) { delete state.mouse.smart[i]; app.refreshSlots(); } memory.setButton(draft, i, encodeButton(next)); }
+      persist(); render();
+    };
+    const kinds = [['click', 'Kattintás', () => ({ type: 'click', bit: [1, 2, 4, 8, 16][i] ?? 1 })], ['special', 'DPI', () => ({ type: 'special', code: 5 })], ['key', 'Billentyű vagy kombináció', () => ({ type: 'key', usage: 0x06, mods: 1 })], ['raw', 'Média', () => ({ type: 'raw', code: MOUSE_MEDIA[0][2] })],
+      ['smart', 'Okos gomb', () => ({ type: 'smart', do: 'next', value: '', trusted: true })], ['off', 'Kikapcsolva', () => ({ type: 'off' })]];
+    return h('div', { class: 'stack wide' }, h('div', { class: 'choices' }, kinds.map(([id, name, make]) => h('button', { class: 'cap', pressed: a.type === id, onclick: () => { if (a.type === id) return; if (id === 'smart' && !window.desktop) { toast('Az okos gombok a telepített Windows-programban működnek.', true); return; } put(make()); } }, name))),
+      a.type === 'click' && select(a.bit, CLICKS.map(([n, b]) => [b, n]), (v) => put({ type: 'click', bit: Number(v) }), { 'aria-label': 'Kattintás' }),
+      a.type === 'special' && select(a.code, SPECIAL.map(([n, c]) => [c, n]), (v) => put({ type: 'special', code: Number(v) }), { 'aria-label': 'DPI funkció' }),
+      a.type === 'raw' && select(a.code.join(), MOUSE_MEDIA.map((m) => [m[2].join(), m[0]]), (v) => put({ type: 'raw', code: v.split(',').map(Number) }), { 'aria-label': 'Médiafunkció' }),
+      a.type === 'key' && app.keyEditor(a, put), a.type === 'smart' && app.smartEditor(a, put));
+  }
+  function panel() {
+    if (!navigator.hid) return [h('p', {}, 'Ez a böngésző nem éri el az egeret. Nyisd meg Chrome-ban vagy Edge-ben.')];
+    syncSmart();
+    const intro = ms ? h('div', { class: 'row' }, h('p', {}, `${ms.device.productName || 'G102 LIGHTSYNC'} csatlakoztatva.`), h('button', { class: 'cap', onclick: disconnect }, 'Egér leválasztása'))
+      : h('div', { class: 'card stack' }, h('h2', {}, 'Logitech G102 / G203 LIGHTSYNC'), h('p', {}, 'Csatlakoztasd az egeret, és innen állíthatod a fényét, a DPI-t és a gombjait. A G HUB nem kell hozzá: zárd be, a tálcáról is, mert a kettő egymás beállításait írná felül.'), h('button', { class: 'cap strong', onclick: () => connect().catch(app.fail) }, 'Egér csatlakoztatása'));
+    if (!ms) return [intro, h('div', { class: 'cols' }, lightCard())];
+    return [intro, h('div', { class: 'cols even' }, lightCard(), ms.info ? dpiCard() : h('div', { class: 'card stack' }, h('h2', {}, 'DPI és gombok'), h('p', {}, 'Ennek a változatnak a memóriáját nem ismerem, ezért nem írom. A fény működik. A hibakeresési adatokból be tudom tanítani.'))),
+      ms.info && h('div', { class: 'below' }, buttonsCard()),
+      h('div', { class: 'pending' }, ms.info && h('button', { class: 'cap strong', disabled: !dirty(), onclick: () => save() }, 'Mentés az egérre'), ms.info && h('button', { class: 'cap', disabled: !dirty(), onclick: () => { draft = ms.profile.slice(); render(); } }, 'Elvetés'),
+        h('span', {}, !ms.info ? '' : dirty() ? 'A módosítások még nincsenek az egéren.' : 'Az egér naprakész.'), ms.info && h('button', { class: 'quiet', onclick: async () => { if (await app.ask({ title: 'Visszaállítod az egér eredeti beállításait?', text: 'Az első csatlakozáskor talált DPI, gombok és fény kerül vissza.', ok: 'Visszaállítás' })) restore(); } }, 'Eredeti beállítások'),
+        h('button', { class: 'quiet', onclick: () => navigator.clipboard.writeText(diagnostics()).then(() => toast('Vágólapra másolva'), app.fail) }, 'Hibakeresési adatok másolása'))];
+  }
+  const diagnostics = () => JSON.stringify({ eger: ms.device.productName, pid: ms.device.productId.toString(16), funkciok: ms.index, memoria: ms.info, onboard: ms.onboard, szektor: ms.sector, dpi: ms.dpiRange, profil: ms.profile && [...ms.profile].map((v) => v.toString(16).padStart(2, '0')).join('') });
+  return { panel, tick, auto, quit, connected: () => !!ms, needsAudio: () => light().light === 'own' && light().effect === 'flash', tried: () => tried };
+}

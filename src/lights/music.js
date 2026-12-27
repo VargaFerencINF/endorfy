@@ -37,3 +37,21 @@ export class MusicAnalyser {
     return this;
   }
 }
+
+// Hullámforma -> hangerő sávonként, ugyanabban a 0..255 skálában, mint a böngésző elemzője
+export function spectrum(samples, out) {
+  const n = samples.length, re = new Float32Array(n), im = new Float32Array(n), bits = Math.log2(n);
+  for (let i = 0; i < n; i++) {
+    let j = 0; for (let b = 0; b < bits; b++) j |= ((i >> b) & 1) << (bits - 1 - b);
+    re[j] = samples[i] * (0.42 - 0.5 * Math.cos((2 * Math.PI * i) / n) + 0.08 * Math.cos((4 * Math.PI * i) / n));
+  }
+  for (let size = 2; size <= n; size *= 2) {
+    const half = size / 2, step = (-2 * Math.PI) / size;
+    for (let k = 0; k < half; k++) {
+      const c = Math.cos(step * k), s = Math.sin(step * k);
+      for (let i = k; i < n; i += size) { const j = i + half, x = re[j] * c - im[j] * s, y = re[j] * s + im[j] * c; re[j] = re[i] - x; im[j] = im[i] - y; re[i] += x; im[i] += y; }
+    }
+  }
+  for (let i = 0; i < out.length; i++) out[i] = Math.max(0, Math.min(255, ((20 * Math.log10(Math.hypot(re[i], im[i]) / n + 1e-9) + 85) / 70) * 255));
+  return out;
+}

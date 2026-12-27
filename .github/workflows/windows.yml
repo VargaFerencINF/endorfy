@@ -53,7 +53,13 @@ jobs:
       - run: npm install --no-save --ignore-scripts playwright-core esbuild
       - uses: actions/download-artifact@v4
         with: { name: kopogo, path: dist }
+      # Virtuális hangkártya a próbagépre, hogy a zenefigyelés valódi hanggal próbálható legyen
+      - id: sound
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: LABSN/sound-ci-helpers@19599c3a177e6420c061a473b5aa63d1bc73c925 # v1.0.6
       - run: node tests/e2e/windows.mjs
+        env: { EXPECT_SOUND: "${{ steps.sound.outcome == 'success' && '1' || '' }}" }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: kepek, path: dist/*.png }

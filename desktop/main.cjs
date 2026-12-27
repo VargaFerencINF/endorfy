@@ -85,7 +85,7 @@ app.on('before-quit', (e) => {
 
 app.whenReady().then(() => {
   loadPrefs();
-  const ses = session.defaultSession, ours = (d) => d?.vendorId === VENDOR_ID;
+  const ses = session.defaultSession, ours = (d) => d?.vendorId === VENDOR_ID || (d?.vendorId === 0x046d && [0xc092, 0xc09d].includes(d.productId)); // billentyűzet, illetve G102/G203 egér
   ses.setPermissionCheckHandler((_, permission) => ['hid', 'media', 'clipboard-sanitized-write', 'notifications'].includes(permission));
   ses.setPermissionRequestHandler((_, permission, done) => done(['media', 'display-capture', 'clipboard-sanitized-write', 'notifications'].includes(permission)));
   ses.setDevicePermissionHandler((d) => d.deviceType === 'hid' && ours(d.device));
@@ -128,6 +128,16 @@ handle('open', async (target) => {
 });
 handle('type', (text) => { if (!win32) throw new Error('Szöveget csak Windowson tud beírni.'); return win32.typeText(String(text).slice(0, 5000)); });
 handle('pick-file', async () => (await dialog.showOpenDialog(win, { title: 'Mit indítson a billentyű?', properties: ['openFile', 'dontAddToRecent'], buttonLabel: 'Kiválasztás' })).filePaths[0] ?? null);
+// A hangkimenet figyelése: null leállítja, üres szöveg az alapértelmezett kimenet
+handle('audio', (id) => {
+  if (!win32) return false;
+  every('audio', false);
+  if (id === null) return win32.audio.stop();
+  const ok = win32.audio.start(String(id));
+  every('audio', ok, 33, () => send('audio', win32.audio.read()));
+  return ok;
+});
+handle('outputs', () => win32?.audio.outputs() ?? []);
 handle('displays', () => screen.getAllDisplays().map((d, i) => ({ id: d.id, name: `${i + 1}. képernyő (${d.size.width}×${d.size.height})`, primary: d.id === screen.getPrimaryDisplay().id })));
 handle('prefs', (change) => {
   for (const k of Object.keys(prefs)) if (typeof change?.[k] === 'boolean') prefs[k] = change[k];

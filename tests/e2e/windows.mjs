@@ -1,7 +1,7 @@
 // Valódi Windowson fut: csendben telepít, elindítja a programot, kipróbálja a natív részeket, majd eltávolítja.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { build } from 'esbuild';
 import { chromium } from 'playwright-core';
@@ -36,9 +36,26 @@ const keys = (text) => execFileSync('powershell', ['-NoProfile', '-Command', `Ad
 await page.evaluate(() => { window.got = []; desktop.onKeys((k) => window.got.push(...k.down)); });
 await until('más programban leütött billentyűt is észrevesz', async () => { keys('qqqqqqqqqq'); return page.evaluate(() => got.includes(0x14)); });
 
-// Hangkimenet figyelése: a próbagépen nincs hangkártya, ezért csak kiírjuk, mire jutott
-await click('Zenevillogás'); await sleep(3000);
-console.log('hangfigyelés:', await page.evaluate(async () => ({ fut: !!document.getElementById('music-level'), uzenet: document.getElementById('toast').textContent, kimenetek: (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audiooutput').map((d) => d.label) })));
+// Zenevillogás: egy másik program hangját hallja a kimenetről, képernyőmegosztás nélkül
+await click('Zenevillogás'); await sleep(2500);
+const outputs = await page.evaluate(() => desktop.outputs());
+console.log('kimenetek:', outputs.map((o) => o.name));
+if (process.env.EXPECT_SOUND) assert.ok(outputs.length, 'van virtuális hangkártya');
+if (outputs.length) {
+  const wav = Buffer.alloc(44 + 48000 * 4 * 2); // 2 mp: fél másodpercenként egy dobbanás
+  wav.write('RIFF'); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8); [[16, 16, 4], [1, 20, 2], [2, 22, 2], [48000, 24, 4], [192000, 28, 4], [4, 32, 2], [16, 34, 2]].forEach(([v, at, n]) => wav.writeUIntLE(v, at, n)); wav.write('data', 36); wav.writeUInt32LE(wav.length - 44, 40);
+  for (let i = 0; i < 96000; i++) { const t = (i % 24000) / 48000, v = Math.round(20000 * Math.exp(-t / 0.08) * Math.sin(2 * Math.PI * 80 * t)); wav.writeInt16LE(v, 44 + i * 4); wav.writeInt16LE(v, 46 + i * 4); }
+  writeFileSync('dist/dob.wav', wav);
+  const player = spawn('powershell', ['-NoProfile', '-Command', `(New-Object System.Media.SoundPlayer '${path.resolve('dist/dob.wav')}').PlayLooping(); Start-Sleep 60`], { stdio: 'ignore' });
+  const peak = () => page.evaluate(async () => { let top = 0; for (let i = 0; i < 40; i++) { top = Math.max(top, document.getElementById('music-level')?.value ?? 0); await new Promise((r) => setTimeout(r, 50)); } return top; });
+  await until('hallja a másik program hangját', async () => (await peak()) > 0.5);
+  const flashes = await page.evaluate(async () => { let n = 0, high = false; const end = performance.now() + 4000; while (performance.now() < end) { const v = (dev.live ?? []).reduce((a, b) => a + b, 0) / 312; if (v > 70 && !high) { n++; high = true; } if (v < 35) high = false; await new Promise((r) => setTimeout(r, 15)); } return n; });
+  console.log('villanás 4 mp alatt (120 BPM):', flashes); assert.ok(flashes >= 5 && flashes <= 10);
+  await page.getByLabel('Hangforrás').selectOption({ value: `out:${outputs[0].id}` });
+  await until('a kézzel választott kimenetet is hallja', async () => (await peak()) > 0.5);
+  player.kill(); await sleep(1500); assert.ok((await peak()) < 0.05, 'csendben elhallgat');
+  await page.getByLabel('Hangforrás').selectOption('auto');
+}
 await click('Utánfény');
 
 // Okos billentyű: F13-ra szöveget ír a Jegyzettömbbe

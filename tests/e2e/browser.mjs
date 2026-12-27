@@ -6,14 +6,16 @@ import { pathToFileURL } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const shots = process.argv[2];
 const fake = (await build({ entryPoints: ['tests/helpers/fake.js'], bundle: true, write: false, format: 'iife', globalName: 'Fake' })).outputFiles[0].text;
+const fakeMouse = (await build({ entryPoints: ['tests/helpers/fake-mouse.js'], bundle: true, write: false, format: 'iife', globalName: 'FakeM' })).outputFiles[0].text;
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1360, height: 950 } });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-await page.addInitScript(`${fake};
+await page.addInitScript(`${fake};${fakeMouse};
+  window.rat = new FakeM.FakeMouse();
   window.dev = new Fake.FakeDevice({ productId: 0x79, model: 'thock', layout: 'iso' });
-  const hid = new EventTarget(); hid.requestDevice = async () => [dev]; hid.getDevices = async () => [];
+  const hid = new EventTarget(); hid.requestDevice = async ({ filters }) => [filters[0].vendorId === 0x046d ? rat : dev]; hid.getDevices = async () => [];
   Object.defineProperty(navigator, 'hid', { value: hid });`);
 await page.route('https://api.github.com/**', (r) => r.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: [{ tag_name: 'v99.0.0', published_at: '2027-01-02T00:00:00Z', assets: [{ name: 'a.exe' }], body: '- **Új**: próba <img src=x>\n\n### Telepítés\n- nem ez' }, { tag_name: 'v98.0.0', draft: true }, { tag_name: 'v2.2.0', published_at: '2026-12-27T00:00:00Z', assets: [], body: '- régi' }] }));
 await page.goto(pathToFileURL('dist/kopogo.html').href);
@@ -58,10 +60,10 @@ await click('Robbanás'); await page.waitForTimeout(2500); await click('Lejátsz
 await page.waitForTimeout(2500);
 // Zene: 120-as ütemű mű-dob a megosztott hangban
 await page.evaluate(() => { navigator.mediaDevices.getDisplayMedia = async () => { const a = new AudioContext(), out = a.createMediaStreamDestination(); window.stopMusic = () => a.close(); for (let i = 0; i < 40; i++) { const o = a.createOscillator(), g = a.createGain(), t = a.currentTime + 0.2 + i * 0.5; o.frequency.value = 70; g.gain.setValueAtTime(0, t - 0.01); g.gain.linearRampToValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.25); o.connect(g).connect(out); o.start(t - 0.01); o.stop(t + 0.3); } return out.stream; }; });
-await click('Zenevillogás'); await click('A gépen szóló hang');
+await click('Zenevillogás'); await click('Figyelés indítása');
 const flashes = await page.evaluate(async () => { let n = 0, high = false; const end = performance.now() + 4000; while (performance.now() < end) { const s = dev.live.reduce((a, b) => a + b, 0) / 312; if (s > 70 && !high) { n++; high = true; } if (s < 35) high = false; await new Promise((r) => setTimeout(r, 15)); } return n; });
 console.log('Villanás 4 mp alatt (120 BPM):', flashes); assert.ok(flashes >= 6 && flashes <= 9);
-await shot('15-zene'); await click('Megosztás leállítása');
+await shot('15-zene'); await click('Figyelés leállítása');
 await click('Utánfény'); await page.locator('h1').click(); await page.keyboard.press('KeyQ');
 await page.waitForFunction((l) => Math.max(...dev.live.subarray(l * 3, l * 3 + 3)) > 120, led);
 await click('Neonváros'); await page.getByLabel('Leütésre', { exact: true }).selectOption('rings'); await page.getByLabel('F-sor').selectOption('hour'); await page.getByLabel('Számsor').selectOption('minute');
@@ -96,6 +98,16 @@ await shot('8-beallitasok', { fullPage: true });
 // Alvásból ébredés: a billentyűzet egyszer elakad, aztán magától visszajön
 await page.evaluate(() => { dev.collections = [{ usagePage: 0xff1c }]; navigator.hid.getDevices = async () => [dev]; const send = dev.sendReport; dev.sendReport = async () => { throw new Error('elaludt'); }; setTimeout(() => { dev.sendReport = send; }, 1500); });
 await page.getByText('Nincs billentyűzet, próbamód').waitFor(); await page.getByText('Thock csatlakoztatva').waitFor({ timeout: 12000 });
+// Egér: közös fény, saját fény, DPI, gombok, mentés
+await click('Egér'); await click('Egér csatlakoztatása'); await page.getByText('Most: 800 DPI').waitFor(); assert.equal(await dev(() => rat.writes), 0);
+await wait(() => rat.shown && Object.values(rat.shown).flat().some((v) => v > 80)); await shot('16-eger');
+await click('Saját élő fény'); await click('Három szín'); await wait(() => rat.shown[1].join() === '255,45,85' && rat.shown[3].join() === '0,200,255');
+await click('Beépített effekt'); await click('Hullám'); await wait(() => rat.effect?.[1] === 3);
+await page.getByLabel('2. fokozat DPI').fill('1230'); await page.getByLabel('2. fokozat DPI').press('Tab'); await click('4. fokozat törlése');
+await page.getByRole('button', { name: /^Hátsó oldalgomb/ }).click(); await click('Billentyű vagy kombináció'); await shot('17-gombok', { fullPage: true });
+await click('Mentés az egérre'); await page.getByText('Az egér naprakész.').waitFor();
+assert.deepEqual(await dev(() => [...rat.sectors.get(1).subarray(3, 11), ...rat.sectors.get(1).subarray(44, 48)]), [0x90, 1, 0xe2, 4, 0x40, 6, 0, 0, 0x80, 2, 1, 6]);
+await click('Együtt a billentyűzettel'); await click('Fények'); await click('Élő effekt'); await click('Robbanás'); await page.waitForTimeout(2600); await click('Lejátszás hanggal'); await wait(() => rat.shown[2].every((v) => v > 180));
 await page.reload(); await page.waitForTimeout(200); await click('Kiosztás');
 assert.equal(await page.locator('.key.changed').count(), 2, 'újratöltés után is megvan a profil');
 await page.setViewportSize({ width: 390, height: 800 }); await page.waitForTimeout(150);

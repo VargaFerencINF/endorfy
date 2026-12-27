@@ -9,7 +9,7 @@ import { assignSlots, slotCode, slotKeys, isNight, SLOT_COUNT } from '../../src/
 import { startGame } from '../../src/extras/games.js';
 import { MOODS } from '../../src/lights/effects.js';
 import { BOOM_LENGTH, FIRE_AT, HIT_AT } from '../../src/lights/animations.js';
-import { MusicAnalyser } from '../../src/lights/music.js';
+import { MusicAnalyser, spectrum } from '../../src/lights/music.js';
 import { isMine } from '../../src/lights/battle.js';
 import { cleanReleases, newer } from '../../src/app/updates.js';
 import { FakeDevice } from '../helpers/fake.js';
@@ -215,4 +215,9 @@ test('kiadások: sorrend, szűrés, egyszerű szöveg', () => {
   const list = cleanReleases([{ tag_name: 'v2.2.0', assets: [] }, { tag_name: 'v2.10.0', assets: [{ name: 'x.exe' }], body: '- **A** `b`\n\n### T\n- c' }, { tag_name: 'v3.0.0', draft: true }, { tag_name: 'rossz' }, null]);
   assert.deepEqual(list.map((r) => [r.version, r.ready, r.notes]), [['2.10.0', true, ['A b']], ['2.2.0', false, []]]);
   assert.deepEqual(cleanReleases({ message: 'hiba' }), []);
+});
+
+test('hullámforma elemzése: a megfelelő hangmagasságnál van a csúcs', () => {
+  for (const hz of [100, 1000, 5000]) { const s = Float32Array.from({ length: 2048 }, (_, i) => 0.3 * Math.sin((2 * Math.PI * hz * i) / 48000)), out = spectrum(s, new Uint8Array(1024)), top = out.indexOf(Math.max(...out)); assert.ok(Math.abs(top * 48000 / 2048 - hz) <= 24, `${hz}: ${top}`); assert.ok(out[top] > 180); }
+  assert.ok(spectrum(new Float32Array(2048), new Uint8Array(1024)).every((v) => v === 0));
 });

@@ -1,8 +1,15 @@
 // Kis Windows-modul a Kopogóhoz (Node-API). Leütést nem rögzít és nem fog el:
 // csak azt mondja meg, hogy egy adott billentyű éppen le van-e nyomva.
 #define WIN32_LEAN_AND_MEAN
+#define COBJMACROS
+#define INITGUID
 #include <windows.h>
+#include <initguid.h>
+#include <mmdeviceapi.h>
+#include <audioclient.h>
+#include <functiondiscoverykeys_devpkey.h>
 #include <stdbool.h>
+#include <stdio.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -17,6 +24,7 @@ static int (*get_string)(napi_env, napi_value, wchar_t *, size_t, size_t *);
 static int (*make_uint32)(napi_env, uint32_t, napi_value *);
 static int (*make_bool)(napi_env, bool, napi_value *);
 static int (*make_string)(napi_env, const wchar_t *, size_t, napi_value *);
+static int (*make_buffer)(napi_env, size_t, void **, napi_value *);
 static int (*make_function)(napi_env, const char *, size_t, napi_callback, void *, napi_value *);
 static int (*set_named)(napi_env, napi_value, const char *, napi_value);
 
@@ -25,12 +33,12 @@ static uint32_t arg_uint(napi_env env, napi_callback_info info) {
   if (get_cb_info(env, info, &n, &v, NULL, NULL) == 0 && n >= 1) get_uint32(env, v, &out);
   return out;
 }
-static napi_value boolean(napi_env env, bool b) { napi_value v = NULL; make_bool(env, b, &v); return v; }
+static napi_value to_bool(napi_env env, bool b) { napi_value v = NULL; make_bool(env, b, &v); return v; }
 static napi_value number(napi_env env, uint32_t n) { napi_value v = NULL; make_uint32(env, n, &v); return v; }
 static HKL front_layout(void) { return GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), NULL)); }
 
-static napi_value is_down(napi_env env, napi_callback_info info) { return boolean(env, (GetAsyncKeyState((int)arg_uint(env, info)) & 0x8000) != 0); }
-static napi_value caps_lock(napi_env env, napi_callback_info info) { (void)info; return boolean(env, (GetKeyState(VK_CAPITAL) & 1) != 0); }
+static napi_value is_down(napi_env env, napi_callback_info info) { return to_bool(env, (GetAsyncKeyState((int)arg_uint(env, info)) & 0x8000) != 0); }
+static napi_value caps_lock(napi_env env, napi_callback_info info) { (void)info; return to_bool(env, (GetKeyState(VK_CAPITAL) & 1) != 0); }
 static napi_value layout(napi_env env, napi_callback_info info) { (void)info; return number(env, (uint32_t)(ULONG_PTR)front_layout()); }
 static napi_value scan_to_key(napi_env env, napi_callback_info info) { return number(env, MapVirtualKeyExW(arg_uint(env, info), MAPVK_VSC_TO_VK_EX, front_layout()) & 0xff); }
 
@@ -46,7 +54,7 @@ static napi_value front_path(napi_env env, napi_callback_info info) {
 // Legfeljebb 64 UTF-16 egység beírása; igaz, ha a Windows mindet elfogadta.
 static napi_value type_units(napi_env env, napi_callback_info info) {
   size_t n = 1, len = 0; napi_value v = NULL; wchar_t text[65]; INPUT in[128];
-  if (get_cb_info(env, info, &n, &v, NULL, NULL) != 0 || n < 1 || get_string(env, v, text, 65, &len) != 0) return boolean(env, false);
+  if (get_cb_info(env, info, &n, &v, NULL, NULL) != 0 || n < 1 || get_string(env, v, text, 65, &len) != 0) return to_bool(env, false);
   ZeroMemory(in, sizeof in);
   for (size_t i = 0; i < len; i++) {
     bool enter = text[i] == L'\n';
@@ -57,7 +65,165 @@ static napi_value type_units(napi_env env, napi_callback_info info) {
       if (up) k->ki.dwFlags |= KEYEVENTF_KEYUP;
     }
   }
-  return boolean(env, len == 0 || SendInput((UINT)(len * 2), in, sizeof(INPUT)) == len * 2);
+  return to_bool(env, len == 0 || SendInput((UINT)(len * 2), in, sizeof(INPUT)) == len * 2);
+}
+
+/* ---------- A hangkimeneten szóló hang (WASAPI loopback) ----------
+   Csak az utolsó pillanatok hullámformáját tartja memóriában, fájlba nem ment. */
+#define RING 8192
+static float ring[RING];
+static unsigned ring_at;
+static CRITICAL_SECTION audio_lock;
+static HANDLE audio_thread;
+static volatile LONG audio_run, audio_state; // állapot: 0 áll, 1 figyel, 2 hiba
+static volatile LONG audio_error, audio_rate = 48000;
+static wchar_t audio_id[512];
+// A fordító fejlécéből hiányzik; csak az első négy függvényhelyre van szükség
+typedef struct Meter { const struct MeterTable *lpVtbl; } Meter;
+struct MeterTable { HRESULT (WINAPI *QueryInterface)(Meter *, REFIID, void **); ULONG (WINAPI *AddRef)(Meter *); ULONG (WINAPI *Release)(Meter *); HRESULT (WINAPI *GetPeakValue)(Meter *, float *); };
+static const GUID kMeter = { 0xc02216f6, 0x8c67, 0x4b5b, { 0x9d, 0, 0xd0, 0x08, 0xe7, 0x3e, 0, 0x64 } };
+static const GUID kFloat = { 3, 0, 0x10, { 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71 } };
+
+static void push(const BYTE *data, UINT32 frames, const WAVEFORMATEX *f, bool is_float) {
+  const int bytes = f->wBitsPerSample / 8;
+  EnterCriticalSection(&audio_lock);
+  for (UINT32 i = 0; i < frames; i++) {
+    float sum = 0;
+    if (data) for (int c = 0; c < f->nChannels; c++) {
+      const BYTE *p = data + (size_t)i * f->nBlockAlign + c * bytes;
+      if (is_float && bytes == 4) { float v; CopyMemory(&v, p, 4); sum += v; }
+      else if (bytes == 2) { INT16 v; CopyMemory(&v, p, 2); sum += v / 32768.0f; }
+      else if (bytes == 3) sum += (float)((INT32)(((UINT32)p[0] << 8) | ((UINT32)p[1] << 16) | ((UINT32)p[2] << 24)) / 2147483648.0);
+      else if (bytes == 4) { INT32 v; CopyMemory(&v, p, 4); sum += (float)(v / 2147483648.0); }
+    }
+    ring[ring_at++ % RING] = f->nChannels ? sum / f->nChannels : 0;
+  }
+  LeaveCriticalSection(&audio_lock);
+}
+static HRESULT open_device(IMMDeviceEnumerator *all, IMMDevice **dev) {
+  return audio_id[0] ? IMMDeviceEnumerator_GetDevice(all, audio_id, dev) : IMMDeviceEnumerator_GetDefaultAudioEndpoint(all, eRender, eConsole, dev);
+}
+// Egy eszközt figyel, amíg le nem állítják, meg nem szűnik, vagy (alapértelmezett módban) másikra nem váltasz
+static HRESULT listen(IMMDeviceEnumerator *all) {
+  IMMDevice *dev = NULL; IAudioClient *client = NULL; IAudioCaptureClient *capture = NULL; WAVEFORMATEX *f = NULL; LPWSTR id = NULL;
+  HRESULT hr = open_device(all, &dev);
+  if (SUCCEEDED(hr)) hr = IMMDevice_GetId(dev, &id);
+  if (SUCCEEDED(hr)) hr = IMMDevice_Activate(dev, &IID_IAudioClient, CLSCTX_ALL, NULL, (void **)&client);
+  if (SUCCEEDED(hr)) hr = IAudioClient_GetMixFormat(client, &f);
+  if (SUCCEEDED(hr)) hr = IAudioClient_Initialize(client, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, 2000000, 0, f, NULL);
+  if (SUCCEEDED(hr)) hr = IAudioClient_GetService(client, &IID_IAudioCaptureClient, (void **)&capture);
+  if (SUCCEEDED(hr)) hr = IAudioClient_Start(client);
+  if (SUCCEEDED(hr)) {
+    bool is_float = f->wFormatTag == WAVE_FORMAT_IEEE_FLOAT || (f->wFormatTag == WAVE_FORMAT_EXTENSIBLE && f->cbSize >= 22 && IsEqualGUID(&((WAVEFORMATEXTENSIBLE *)f)->SubFormat, &kFloat));
+    audio_rate = (LONG)f->nSamplesPerSec; audio_error = 0; audio_state = 1;
+    ULONGLONG heard = GetTickCount64(), checked = heard;
+    while (audio_run) {
+      Sleep(8);
+      UINT32 frames = 0;
+      while (SUCCEEDED(hr = IAudioCaptureClient_GetNextPacketSize(capture, &frames)) && frames) {
+        BYTE *data = NULL; DWORD flags = 0;
+        if (FAILED(hr = IAudioCaptureClient_GetBuffer(capture, &data, &frames, &flags, NULL, NULL))) break;
+        push(flags & AUDCLNT_BUFFERFLAGS_SILENT ? NULL : data, frames, f, is_float);
+        IAudioCaptureClient_ReleaseBuffer(capture, frames);
+        heard = GetTickCount64();
+      }
+      if (FAILED(hr)) break;
+      ULONGLONG now = GetTickCount64();
+      if (now - heard > 60) { push(NULL, (UINT32)(f->nSamplesPerSec * 8 / 1000), f, is_float); } // csendben nem érkezik adat
+      if (!audio_id[0] && now - checked > 1000) {
+        checked = now;
+        IMMDevice *main = NULL; LPWSTR other = NULL; bool changed = false;
+        if (SUCCEEDED(IMMDeviceEnumerator_GetDefaultAudioEndpoint(all, eRender, eConsole, &main)) && SUCCEEDED(IMMDevice_GetId(main, &other))) changed = lstrcmpW(id, other) != 0;
+        if (other) CoTaskMemFree(other);
+        if (main) IMMDevice_Release(main);
+        if (changed) break;
+      }
+    }
+    IAudioClient_Stop(client);
+  }
+  if (capture) IAudioCaptureClient_Release(capture);
+  if (client) IAudioClient_Release(client);
+  if (f) CoTaskMemFree(f);
+  if (id) CoTaskMemFree(id);
+  if (dev) IMMDevice_Release(dev);
+  return hr;
+}
+static DWORD WINAPI audio_main(LPVOID unused) {
+  (void)unused;
+  CoInitializeEx(NULL, COINIT_MULTITHREADED);
+  IMMDeviceEnumerator *all = NULL;
+  HRESULT hr = CoCreateInstance(&CLSID_MMDeviceEnumerator, NULL, CLSCTX_ALL, &IID_IMMDeviceEnumerator, (void **)&all);
+  if (FAILED(hr)) { audio_error = hr; audio_state = 2; }
+  while (all && audio_run) {
+    hr = listen(all);
+    if (FAILED(hr)) { audio_error = hr; audio_state = 2; for (int i = 0; i < 50 && audio_run; i++) Sleep(20); } // később újra
+  }
+  if (all) IMMDeviceEnumerator_Release(all);
+  CoUninitialize();
+  return 0;
+}
+static void audio_halt(void) {
+  if (!audio_thread) return;
+  audio_run = 0;
+  WaitForSingleObject(audio_thread, 3000);
+  CloseHandle(audio_thread); audio_thread = NULL; audio_state = 0;
+}
+static napi_value audio_stop(napi_env env, napi_callback_info info) { (void)info; audio_halt(); return to_bool(env, true); }
+static napi_value audio_start(napi_env env, napi_callback_info info) {
+  size_t n = 1, len = 0; napi_value v = NULL;
+  audio_halt();
+  audio_id[0] = 0;
+  if (get_cb_info(env, info, &n, &v, NULL, NULL) == 0 && n >= 1) get_string(env, v, audio_id, 512, &len);
+  ZeroMemory(ring, sizeof ring);
+  audio_run = 1; audio_state = 0; audio_error = 0;
+  audio_thread = CreateThread(NULL, 0, audio_main, NULL, 0, NULL);
+  return to_bool(env, audio_thread != NULL);
+}
+// Az utolsó 2048 minta, 32 bites lebegőpontosan
+static napi_value audio_read(napi_env env, napi_callback_info info) {
+  (void)info;
+  void *data = NULL; napi_value v = NULL;
+  if (make_buffer(env, 2048 * sizeof(float), &data, &v) != 0 || !data) return v;
+  EnterCriticalSection(&audio_lock);
+  for (unsigned i = 0; i < 2048; i++) ((float *)data)[i] = ring[(ring_at - 2048 + i) % RING];
+  LeaveCriticalSection(&audio_lock);
+  return v;
+}
+static napi_value audio_status(napi_env env, napi_callback_info info) { (void)info; return number(env, (uint32_t)audio_state); }
+static napi_value audio_fault(napi_env env, napi_callback_info info) { (void)info; return number(env, (uint32_t)audio_error); }
+static napi_value audio_hz(napi_env env, napi_callback_info info) { (void)info; return number(env, (uint32_t)audio_rate); }
+// Kimenetek soronként: azonosító, tab, 1 ha alapértelmezett, tab, pillanatnyi hangerő ezrelékben, tab, név
+static napi_value audio_outputs(napi_env env, napi_callback_info info) {
+  (void)info;
+  static wchar_t text[16384];
+  size_t used = 0; text[0] = 0;
+  HRESULT init = CoInitializeEx(NULL, COINIT_MULTITHREADED);
+  IMMDeviceEnumerator *all = NULL; IMMDeviceCollection *list = NULL; IMMDevice *main = NULL; LPWSTR main_id = NULL; UINT count = 0;
+  if (SUCCEEDED(CoCreateInstance(&CLSID_MMDeviceEnumerator, NULL, CLSCTX_ALL, &IID_IMMDeviceEnumerator, (void **)&all))) {
+    if (SUCCEEDED(IMMDeviceEnumerator_GetDefaultAudioEndpoint(all, eRender, eConsole, &main))) IMMDevice_GetId(main, &main_id);
+    if (SUCCEEDED(IMMDeviceEnumerator_EnumAudioEndpoints(all, eRender, DEVICE_STATE_ACTIVE, &list))) IMMDeviceCollection_GetCount(list, &count);
+  }
+  for (UINT i = 0; i < count && i < 32; i++) {
+    IMMDevice *dev = NULL; LPWSTR id = NULL; IPropertyStore *props = NULL; Meter *meter = NULL; PROPVARIANT name; float peak = 0;
+    PropVariantInit(&name);
+    if (SUCCEEDED(IMMDeviceCollection_Item(list, i, &dev)) && SUCCEEDED(IMMDevice_GetId(dev, &id))) {
+      if (SUCCEEDED(IMMDevice_OpenPropertyStore(dev, STGM_READ, &props))) IPropertyStore_GetValue(props, &PKEY_Device_FriendlyName, &name);
+      if (SUCCEEDED(IMMDevice_Activate(dev, &kMeter, CLSCTX_ALL, NULL, (void **)&meter))) meter->lpVtbl->GetPeakValue(meter, &peak);
+      int wrote = _snwprintf(text + used, 16383 - used, L"%ls\t%d\t%d\t%.200ls\n", id, main_id && !lstrcmpW(id, main_id), (int)(peak * 1000), name.vt == VT_LPWSTR ? name.pwszVal : L"Ismeretlen kimenet");
+      if (wrote > 0) used += (size_t)wrote;
+    }
+    PropVariantClear(&name);
+    if (meter) meter->lpVtbl->Release(meter);
+    if (props) IPropertyStore_Release(props);
+    if (id) CoTaskMemFree(id);
+    if (dev) IMMDevice_Release(dev);
+  }
+  if (main_id) CoTaskMemFree(main_id);
+  if (main) IMMDevice_Release(main);
+  if (list) IMMDeviceCollection_Release(list);
+  if (all) IMMDeviceEnumerator_Release(all);
+  if (SUCCEEDED(init)) CoUninitialize();
+  napi_value v = NULL; make_string(env, text, used, &v); return v;
 }
 
 #define LOAD(var, name) if (!(var = (void *)GetProcAddress(host, name))) return exports
@@ -66,8 +232,10 @@ __declspec(dllexport) napi_value napi_register_module_v1(napi_env env, napi_valu
   HMODULE host = GetModuleHandleW(NULL);
   LOAD(get_cb_info, "napi_get_cb_info"); LOAD(get_uint32, "napi_get_value_uint32"); LOAD(get_string, "napi_get_value_string_utf16");
   LOAD(make_uint32, "napi_create_uint32"); LOAD(make_bool, "napi_get_boolean"); LOAD(make_string, "napi_create_string_utf16");
-  LOAD(make_function, "napi_create_function"); LOAD(set_named, "napi_set_named_property");
-  const struct { const char *name; napi_callback fn; } list[] = { { "isDown", is_down }, { "capsLock", caps_lock }, { "layout", layout }, { "scanToKey", scan_to_key }, { "frontPath", front_path }, { "typeUnits", type_units } };
+  LOAD(make_buffer, "napi_create_arraybuffer"); LOAD(make_function, "napi_create_function"); LOAD(set_named, "napi_set_named_property");
+  const struct { const char *name; napi_callback fn; } list[] = { { "isDown", is_down }, { "capsLock", caps_lock }, { "layout", layout }, { "scanToKey", scan_to_key }, { "frontPath", front_path }, { "typeUnits", type_units },
+    { "audioStart", audio_start }, { "audioStop", audio_stop }, { "audioRead", audio_read }, { "audioStatus", audio_status }, { "audioFault", audio_fault }, { "audioRate", audio_hz }, { "audioOutputs", audio_outputs } };
+  InitializeCriticalSection(&audio_lock);
   for (size_t i = 0; i < sizeof list / sizeof *list; i++) {
     napi_value f = NULL;
     if (make_function(env, list[i].name, (size_t)-1, list[i].fn, NULL, &f) == 0) set_named(env, exports, list[i].name, f);

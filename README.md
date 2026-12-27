@@ -1,6 +1,6 @@
 # Kopogó
 
-Saját vezérlőprogram Endorfy vezetékes billentyűzetekhez: Omnis, Thock, Thock TKL, Thock Compact és Thock 75%.
+Saját vezérlőprogram Endorfy vezetékes billentyűzetekhez (Omnis, Thock, Thock TKL, Thock Compact, Thock 75%) és a Logitech G102 / G203 LIGHTSYNC egérhez. A kettő együtt és külön is fényezhető.
 
 **[A legújabb változat letöltése](https://github.com/VargaFerencINF/endorfy/releases/latest)**
 
@@ -12,7 +12,7 @@ Saját vezérlőprogram Endorfy vezetékes billentyűzetekhez: Omnis, Thock, Tho
 
 ## Telepítés
 
-1. Zárd be a gyári Endorfy programot, a tálcáról is.
+1. Zárd be a gyári Endorfy programot és a Logitech G HUB-ot, a tálcáról is.
 2. Töltsd le és indítsd el a `Kopogo-telepito-….exe` fájlt. 64 bites Windows 10 vagy 11 kell hozzá, rendszergazdai jog nem.
 3. Az exe nincs digitálisan aláírva, ezért a Windows figyelmeztethet. Ilyenkor: **További információ**, majd **Futtatás mindenképpen**.
 
@@ -23,7 +23,8 @@ Telepítés nélkül is kipróbálhatod: töltsd le a `kopogo.html` fájlt, és 
 | Funkció | Windows-program | `kopogo.html` |
 | --- | --- | --- |
 | Beépített effektek, festés, kiosztás, makrók | igen | igen |
-| Zenevillogás a gépen szóló hangra | igen, kérdés nélkül | megosztás után |
+| Zenevillogás, választható hangforrással | igen, bármelyik kimenetről | megosztás után vagy mikrofonról |
+| G102 / G203 egér: fény, DPI, gyakoriság, gombok | igen | igen |
 | Élő effektek, jelenetek, rétegek, kijelzők a billentyűkön | igen, a háttérben is | nyitott ablaknál |
 | Reagálás minden programban leütött billentyűre | igen | nem |
 | Okos billentyűk: program, weboldal, szöveg, profil, jelenet | igen | nem |
@@ -43,6 +44,7 @@ A program a leütéseket nem naplózza és nem küldi sehová. Az internetet egy
 ```text
 src/app        felület: ablak, stílus, profilok tárolása
 src/keyboard   a billentyűzet protokollja, modellek, billentyűkódok
+src/mouse      az egér protokollja, fényei és felülete
 src/lights     színek, effektek, jelenetek
 src/extras     automatika, okos billentyűk, hangok, játékok
 desktop        a Windows-program kerete, natív modulja és telepítője
@@ -56,4 +58,4 @@ docs           leírások és képek
 - [A billentyűzet protokollja](docs/protokoll.md)
 - [Változások](CHANGELOG.md)
 
-Nem hivatalos program, az Endorfyhoz nincs köze.
+Nem hivatalos program, az Endorfyhoz és a Logitechhez nincs köze.
