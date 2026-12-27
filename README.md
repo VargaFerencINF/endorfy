@@ -26,6 +26,7 @@ Telepítés nélkül is kipróbálhatod: töltsd le a `arclight.html` fájlt, é
 | Zenevillogás, választható hangforrással | igen, bármelyik kimenetről | megosztás után vagy mikrofonról |
 | G102 / G203 egér: fény, DPI, gyakoriság, gombok | igen | igen |
 | Játékfények: World of Tanks, Counter-Strike 2, EA SPORTS WRC | igen | csak bemutató |
+| Bluetooth-fejhallgatók: keresés, csatlakozás, hibakeresés | igen | nem |
 | Védett mód csalásvédelemmel futó játék mellett | igen, magától | nem kell |
 | Élő effektek, jelenetek, rétegek, kijelzők a billentyűkön | igen, a háttérben is | nyitott ablaknál |
 | Reagálás minden programban leütött billentyűre | igen | nem |

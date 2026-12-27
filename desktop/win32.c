@@ -246,6 +246,26 @@ static napi_value audio_outputs(napi_env env, napi_callback_info info) {
   napi_value v = NULL; make_string(env, text, used, &v); return v;
 }
 
+// Az alapértelmezett mikrofon némítása. 0: csak lekérdez, 1: némít, 2: visszakapcsol. Válasz: 0 él, 1 néma, 2 nincs mikrofon
+typedef struct Volume { const struct VolumeTable *lpVtbl; } Volume;
+struct VolumeTable { HRESULT (WINAPI *QueryInterface)(Volume *, REFIID, void **); ULONG (WINAPI *AddRef)(Volume *); ULONG (WINAPI *Release)(Volume *); void *others[11]; HRESULT (WINAPI *SetMute)(Volume *, BOOL, LPCGUID); HRESULT (WINAPI *GetMute)(Volume *, BOOL *); };
+static napi_value mic_mute(napi_env env, napi_callback_info info) {
+  static const GUID iid = { 0x5cdf2c82, 0x841e, 0x4546, { 0x97, 0x22, 0x0c, 0xf7, 0x40, 0x78, 0x22, 0x9a } };
+  uint32_t want = arg_uint(env, info), out = 2; HRESULT init = CoInitializeEx(NULL, COINIT_MULTITHREADED); IMMDeviceEnumerator *all = NULL;
+  if (SUCCEEDED(CoCreateInstance(&CLSID_MMDeviceEnumerator, NULL, CLSCTX_ALL, &IID_IMMDeviceEnumerator, (void **)&all))) for (int i = 0; i < 2; i++) {
+    IMMDevice *dev = NULL; Volume *v = NULL; BOOL mute = FALSE;
+    if (SUCCEEDED(IMMDeviceEnumerator_GetDefaultAudioEndpoint(all, eCapture, i ? eConsole : eCommunications, &dev)) && SUCCEEDED(IMMDevice_Activate(dev, &iid, CLSCTX_ALL, NULL, (void **)&v))) {
+      if (want) v->lpVtbl->SetMute(v, want == 1, NULL);
+      if (SUCCEEDED(v->lpVtbl->GetMute(v, &mute))) out = mute ? 1 : 0;
+    }
+    if (v) v->lpVtbl->Release(v);
+    if (dev) IMMDevice_Release(dev);
+  }
+  if (all) IMMDeviceEnumerator_Release(all);
+  if (SUCCEEDED(init)) CoUninitialize();
+  return number(env, out);
+}
+
 #define LOAD(var, name) if (!(var = (void *)GetProcAddress(host, name))) return exports
 __declspec(dllexport) int32_t node_api_module_get_api_version_v1(void) { return 8; }
 __declspec(dllexport) napi_value napi_register_module_v1(napi_env env, napi_value exports) {
@@ -254,7 +274,7 @@ __declspec(dllexport) napi_value napi_register_module_v1(napi_env env, napi_valu
   LOAD(make_uint32, "napi_create_uint32"); LOAD(make_bool, "napi_get_boolean"); LOAD(make_string, "napi_create_string_utf16");
   LOAD(make_buffer, "napi_create_arraybuffer"); LOAD(make_function, "napi_create_function"); LOAD(set_named, "napi_set_named_property");
   const struct { const char *name; napi_callback fn; } list[] = { { "isDown", is_down }, { "capsLock", caps_lock }, { "layout", layout }, { "scanToKey", scan_to_key }, { "frontName", front_name }, { "processes", processes }, { "typeUnits", type_units },
-    { "audioStart", audio_start }, { "audioStop", audio_stop }, { "audioRead", audio_read }, { "audioStatus", audio_status }, { "audioFault", audio_fault }, { "audioRate", audio_hz }, { "audioOutputs", audio_outputs } };
+    { "audioStart", audio_start }, { "audioStop", audio_stop }, { "audioRead", audio_read }, { "audioStatus", audio_status }, { "audioFault", audio_fault }, { "audioRate", audio_hz }, { "audioOutputs", audio_outputs }, { "micMute", mic_mute } };
   InitializeCriticalSection(&audio_lock);
   for (size_t i = 0; i < sizeof list / sizeof *list; i++) {
     napi_value f = NULL;

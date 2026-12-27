@@ -7,6 +7,7 @@ import { h, select, slider, toast, ask, download } from './ui.js';
 import { createExtras, assignSlots, slotCode, slotKeys, isNight } from '../extras/extras.js';
 import { DEMO_LENGTH, GameLink, demoSound, demoState } from '../lights/gamelink.js';
 import { MOUSE_AT, clickAlive, clickLight, cover, dpiLight } from '../lights/reactions.js';
+import { createBluetooth } from '../bluetooth/panel.js';
 import { createMouse } from '../mouse/panel.js';
 import { clearTiles, drawTiles, tile } from './gallery.js';
 import { RELEASES_URL, VERSION, fetchReleases, newer } from './updates.js';
@@ -19,7 +20,7 @@ let prefs = null, displays = [], dark = false, returnTo = null, system = { cpu: 
 const input = { hits: [], last: new Map(), heat: new Map(), bands: new Array(16).fill(0), screen: null, now: 0, music: new MusicAnalyser() };
 input.bands = input.music.bands;
 // Egérkattintások, a futó játék adatai, és hogy védett játék fut-e (a neve, vagy null)
-let clicks = [], demo = null, safe = null;
+let clicks = [], demo = null, safe = null, mic = 0;
 const link = new GameLink(), linkError = {};
 let view = 'light', brush = '#ff3d81', selected = null, macroId = null;
 let kb = null, busy = false, liveOn = false, layout, keys = [], posOf = new Map(), ledOf = new Map();
@@ -117,12 +118,12 @@ function livePrep(l) {
   return { ...l, pal, ramp: ramp(l.stops), count: l.stops.length, code: formula.run };
 }
 const F_ROW = Array.from({ length: 12 }, (_, i) => 1 + i), N_ROW = Array.from({ length: 10 }, (_, i) => 22 + i);
-const ROW_KINDS = [['none', 'Semmi'], ['hour', 'Óra'], ['minute', 'Perc'], ['cpu', 'Processzor'], ['ram', 'Memória'], ['battery', 'Akkumulátor'], ['timer', 'Időzítő']];
+const ROW_KINDS = [['none', 'Semmi'], ['hour', 'Óra'], ['minute', 'Perc'], ['cpu', 'Processzor'], ['ram', 'Memória'], ['battery', 'Akkumulátor'], ['headset', 'Fejhallgató töltöttsége'], ['timer', 'Időzítő']];
 function drawRow(out, ids, kind, color) {
   if (kind === 'none') return;
   const now = new Date();
   if (kind === 'hour') { const n = (now.getHours() % 12 || 12) - 1; ids.forEach((id, i) => out.has(id) && out.set(id, i === n % ids.length ? color : [6, 6, 8])); return; }
-  const level = { minute: (now.getMinutes() + now.getSeconds() / 60) / 60, cpu: system.cpu, ram: system.ram, battery: battery?.level ?? 0, timer: extras.timerLeft() }[kind] ?? 0;
+  const level = { minute: (now.getMinutes() + now.getSeconds() / 60) / 60, cpu: system.cpu, ram: system.ram, battery: battery?.level ?? 0, headset: bluetooth.battery(), timer: extras.timerLeft() }[kind] ?? 0;
   ids.forEach((id, i) => out.has(id) && out.set(id, color.map((v) => 5 + v * Math.max(0, Math.min(1, level * ids.length - i)))));
 }
 let phase = 0, lastTick = 0;
@@ -161,6 +162,7 @@ function computeColors(now) {
       formula.run = null; formula.error = e.message; showFormulaError();
     }
   }
+  if (mic === 1) for (const id of micKeys()) if (out.has(id)) out.set(id, [255, 0, 0]);
   return out;
 }
 const colorBytes = (colors) => {
@@ -466,8 +468,9 @@ function hwChanged() {
 }
 
 /* ---------- Nézetek ---------- */
-const VIEWS = { light: 'Fények', mouse: 'Egér', games: 'Játékfények', keys: 'Kiosztás', macros: 'Makrók', auto: 'Automatika', extras: 'Extrák', settings: 'Beállítások' };
+const VIEWS = { light: 'Fények', mouse: 'Egér', bluetooth: 'Bluetooth', games: 'Játékfények', keys: 'Kiosztás', macros: 'Makrók', auto: 'Automatika', extras: 'Extrák', settings: 'Beállítások' };
 const ICONS = {
+  bluetooth: '<path d="M7 8l10 8-5 4.5v-17L17 8 7 16"/>',
   games: '<rect x="3" y="7" width="18" height="11" rx="5"/><path d="M8 10.5v4M6 12.5h4M15 11.5h.01M17.5 13.5h.01"/>',
   mouse: '<rect x="6.5" y="3" width="11" height="18" rx="5.5"/><path d="M12 6.5v3.5"/>',
   light: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>', keys: '<rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h.01M12 10h.01M17 10h.01M8 14h8"/>',
@@ -479,7 +482,7 @@ const HINTS = {
   paint: 'Kattints vagy húzd végig az egeret a billentyűkön. Jobb gombbal törölsz. A program nélkül csak mentés után marad meg.',
   live: desktop ? 'Az élő effekt addig fut, amíg az Arclight fut, a háttérben is. Utána visszatér a billentyűzet saját fénye.' : 'Az élő effekt addig fut, amíg ez az ablak nyitva van. Utána visszatér a billentyűzet saját fénye.',
   keys: 'Válaszd ki a billentyűt vagy a tekerőt, amelyiknek más feladatot adnál.',
-  macros: 'A makrókat a Kiosztás fülön rendelheted billentyűhöz.', auto: 'Profil- és fényváltás magától, amikor kell.', extras: 'Hangok, időzítő, játékok és statisztika.', settings: '', mouse: 'Logitech G102 és G203 LIGHTSYNC.', games: 'A játék eseményei a billentyűzeten.',
+  macros: 'A makrókat a Kiosztás fülön rendelheted billentyűhöz.', auto: 'Profil- és fényváltás magától, amikor kell.', extras: 'Hangok, időzítő, játékok és statisztika.', settings: '', mouse: 'Logitech G102 és G203 LIGHTSYNC.', games: 'A játék eseményei a billentyűzeten.', bluetooth: 'Fejhallgatók keresése, csatlakoztatása és javítása, a Windows menüi nélkül.',
 };
 // Újrarajzolás után a fókusz ugyanarra a vezérlőre kerül vissza, így billentyűzetről is kezelhető marad.
 const focusName = (el) => `${el.tagName}|${el.getAttribute('aria-label') ?? el.textContent}`;
@@ -493,11 +496,11 @@ function render() {
   $('profile').replaceChildren(...state.profiles.map((x) => h('option', { value: x.id, selected: x.id === p.id }, x.name)));
   $('profile-delete').disabled = state.profiles.length < 2;
   $('views').replaceChildren(...Object.entries(VIEWS).map(([id, name]) => h('button', { class: `nav-item${{ keys: ' group', auto: ' group', settings: ' last' }[id] ?? ''}`, title: name, 'aria-label': name, pressed: id === view, onclick: () => { stopRecording(); extras.endGame(); view = id; render(); $('scroll').scrollTop = 0; scrollTo(0, 0); } }, icon(id), name)));
-  document.body.dataset.size = ['mouse', 'games', 'macros', 'auto', 'settings'].includes(view) ? 'small' : view === 'keys' || p.light === 'paint' ? 'big' : 'mid';
+  document.body.dataset.size = ['mouse', 'bluetooth', 'games', 'macros', 'auto', 'settings'].includes(view) ? 'small' : view === 'keys' || p.light === 'paint' ? 'big' : 'mid';
   $('title').textContent = VIEWS[view];
-  $('mouse-status').hidden = !mouse.connected(); $('mouse-status').className = 'status on'; $('mouse-status').textContent = 'G102';
+  $('mouse-status').hidden = !mouse.connected(); $('mouse-status').className = 'status on'; $('mouse-status').textContent = 'G102'; headsetStatus();
   $('hint').textContent = HINTS[view === 'light' ? p.light : view];
-  $('panel').replaceChildren(...{ light: lightPanel, mouse: mouse.panel, games: gamesPanel, keys: keysPanel, macros: macrosPanel, auto: extras.autoPanel, extras: extras.extrasPanel, settings: settingsPanel }[view]().filter(Boolean));
+  $('panel').replaceChildren(...{ light: lightPanel, mouse: mouse.panel, bluetooth: bluetooth.panel, games: gamesPanel, keys: keysPanel, macros: macrosPanel, auto: extras.autoPanel, extras: extras.extrasPanel, settings: settingsPanel }[view]().filter(Boolean));
   $('mouse').hidden = !mouse.connected() && view !== 'mouse';
   drawLegends();
   syncDesktop();
@@ -673,6 +676,7 @@ function setSafe(name) {
   const before = safe; safe = name;
   if (safe && source?.kind === 'screen') stopSource();
   if (!safe) resumed = '';
+  if (safe && safe !== 'mindig' && !before) bluetooth.gameStarted();
   if (safe && safe !== 'mindig') toast(`Védett mód: ${safe} fut.`); else if (before && !safe) toast('A védett mód véget ért.');
   render();
 }
@@ -1094,7 +1098,17 @@ async function panic() {
   if (desktop) { await new Promise((done) => setTimeout(done, 400)); desktop.quitReady(); return; }
   kb = null; busy = false; panicking = false; buildBoard(); render(); setStatus(); toast(text, problems.length > 0);
 }
-const extras = createExtras({ osd, state, persist, render, profile, switchProfile, stopSource, setDark, isDark: () => dark, native, ask, usageName: (u) => usageName(u, state.legend), hslHex: (...a) => rgbToHex(hsl(...a)) });
+const extras = createExtras({ headset: () => bluetooth.toggle(), toggleMic: () => toggleMic(), osd, state, persist, render, profile, switchProfile, stopSource, setDark, isDark: () => dark, native, ask, usageName: (u) => usageName(u, state.legend), hslHex: (...a) => rgbToHex(hsl(...a)) });
+// Mikrofon: némán a hozzá rendelt billentyű pirosan világít. Csak akkor kérdezi le, ha van ilyen billentyű.
+const micKeys = () => Object.entries(profile().keymap).filter(([, a]) => a.type === 'smart' && a.do === 'mic').map(([id]) => Number(id));
+async function toggleMic() {
+  if (!desktop?.mic) return;
+  const now = await desktop.mic(0); mic = now === 2 ? 2 : await desktop.mic(now === 1 ? 2 : 1);
+  if (mic === 2) osd('micoff', 'Nincs mikrofon', { tone: '#ff5a4d' }); else osd(mic ? 'micoff' : 'mic', mic ? 'Mikrofon némítva' : 'Mikrofon él', { tone: mic ? '#ff5a4d' : '#45f5c0' });
+}
+setInterval(() => { if (native() && desktop.mic && micKeys().length) desktop.mic(0).then((v) => { mic = v; }).catch(() => {}); }, 2000);
+function headsetStatus() { const s = bluetooth.status(), el = $('headset-status'); el.hidden = !s; el.className = 'status on'; el.textContent = s ? `${s.name.length > 18 ? `${s.name.slice(0, 17)}…` : s.name}${s.battery === null ? '' : ` ${s.battery}%`}` : ''; }
+const bluetooth = createBluetooth({ state, persist, render, osd, ask, native, view: () => view, status: headsetStatus, changed: () => {}, toKeys: () => { view = 'keys'; render(); $('scroll').scrollTop = 0; }, pulse: () => { if (!dark) clicks = [...clicks.slice(-5), { kind: 'wave', at: performance.now() / 1000, tone: 0.5 }]; } });
 const mouse = createMouse({ osd, state, persist, render, fail, input, profile, refreshSlots, ask, keyEditor, slotCode: (id) => (state.slots[id] === undefined ? null : slotCode(state.slots[id], state.signal)), smartEditor: extras.smartEditor, describe: (a) => describeAction(a, [], state.legend), hearing: () => !!source?.an, audioPicker });
 $('mouse').onclick = () => { stopRecording(); extras.endGame(); view = 'mouse'; render(); };
 navigator.getBattery?.().then((b) => { battery = b; }).catch(() => {});

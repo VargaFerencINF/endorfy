@@ -72,3 +72,7 @@ Az Arclight nem olvassa a játékok memóriáját, és a folyamatukat sem nyitja
 - **World of Tanks**: a játéknak nincs hivatalos adatkapcsolata, a modokat pedig a Wargaming megítélése kockázatossá teszi, ezért a fényeket a hangkimeneten szóló hang vezérli. A játék futását a folyamatlistából látja. A 2.6.0 által betett `kopogo.lights_*.wotmod` fájlt a program induláskor törli.
 
 **Védett mód.** 2,5 másodpercenként megnézi a futó programok nevét. Ismert játéknál vagy csalásvédelemnél leáll a `GetAsyncKeyState` lekérdezése, a `SendInput` és a képernyő figyelése. Ez nem rejtőzés: a program látható marad, csak nem csinál olyat, amit félre lehetne érteni.
+
+# Bluetooth
+
+A `desktop/bt.c` a Windows dokumentált hívásait használja (keresés, párosítás, szolgáltatások), és külön folyamatban fut (`bt-host.cjs`), hogy egy lefagyó illesztőprogram ne vigye magával a programot. A csatlakozás a hangmeghajtó `KSPROPERTY_ONESHOT_RECONNECT` kérésével indul; ha ez kevés, a zene és a kihangosító szolgáltatás újraindítása következik. Az alapértelmezett hangkimenet átállítására nincs hivatalos hívás, ott a hangváltó programok által is használt belső felületet hívja. A sorrend és a hibák kezelése a `desktop/bluetooth.cjs` fájlban van, szimulált eszközzel tesztelve.

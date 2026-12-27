@@ -1,5 +1,13 @@
 # Változások
 
+## 3.2.0 (2026-12-27)
+
+- **Bluetooth oldal**: keresés, párosítás, csatlakozás és leválasztás a Windows menüi nélkül. Ha a fejhallgató elsőre nem válaszol, egyre erősebb módszerekkel próbálja újra.
+- **Fejhallgató egy gombbal**: okos billentyűre vagy egérgombra tehető. Csatlakoztatja, átteszi rá a hangot, másodszorra visszaadja az előző kimenetnek. Töltöttség a fejlécben és a billentyűkön.
+- **Hibakeresés**: sorban megnézi az adaptert, a párosítást, a hangmeghajtót és a kapcsolatot, és amit tud, egy gombbal javít.
+- „Csak zene” mód a tompa, telefonos hang ellen, automatikus visszacsatlakozás, csatlakozás játék indításakor.
+- **Mikrofon némítása** okos billentyűvel: amíg néma, a billentyű pirosan világít.
+
 ## 3.1.0 (2026-12-27)
 
 - **Új név és jel: Arclight.** A program eddig Kopogó volt. Frissítéskor a régi helyére települ, a profiljaid és minden beállításod megmarad.

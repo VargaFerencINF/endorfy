@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Tray, Menu, session, ipcMain, shell, dialog, globalShortcut, desktopCapturer, screen, powerMonitor, nativeImage, nativeTheme, net } = require('electron');
+const { app, BrowserWindow, Tray, Menu, session, ipcMain, shell, dialog, globalShortcut, desktopCapturer, screen, powerMonitor, nativeImage, nativeTheme, net, utilityProcess } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -283,6 +283,28 @@ handle('audio', (id) => {
 const HUB = ['lghub.exe', 'lghub_agent.exe', 'lghub_system_tray.exe'];
 handle('hub-running', () => !!win32 && win32.processes().some((n) => HUB.includes(n.toLowerCase())));
 handle('hub-close', () => new Promise((done) => { if (process.platform !== 'win32') done(); else execFile('taskkill', ['/F', ...HUB.flatMap((n) => ['/IM', n])], { windowsHide: true }, () => done()); }));
+handle('mic', (want) => (win32 ? win32.mic([1, 2].includes(want) ? want : 0) : 2));
+// A Bluetooth külön folyamatban él. Ha egy illesztőprogram nem válaszol, ezt a folyamatot cseréli le, a program megy tovább.
+let btHost = null, btNext = 0;
+const btWaiting = new Map(), BT_LIMIT = { snapshot: 20000, log: 5000, output: 10000, search: 45000 };
+function btStop(text) { const p = btHost; btHost = null; p?.kill(); for (const [id, w] of btWaiting) { clearTimeout(w.timer); btWaiting.delete(id); w.done({ error: text }); } }
+function btCall(cmd, args) {
+  if (!btHost) {
+    const host = btHost = utilityProcess.fork(path.join(__dirname, 'bt-host.cjs'), [], { serviceName: 'Arclight Bluetooth', stdio: 'ignore' });
+    host.on('message', ({ id, ...reply }) => { const w = btWaiting.get(id); if (w) { clearTimeout(w.timer); btWaiting.delete(id); w.done(reply); } });
+    host.on('exit', () => { if (btHost === host) btStop('A Bluetooth-modul leállt, újraindítom. Próbáld újra.'); });
+  }
+  return new Promise((done) => {
+    const id = ++btNext, timer = setTimeout(() => btStop('A Bluetooth-illesztőprogram nem válaszol. A modult újraindítottam, próbáld újra.'), BT_LIMIT[cmd] ?? 120000);
+    btWaiting.set(id, { done, timer }); btHost.postMessage({ id, cmd, args });
+  });
+}
+handle('bt', ({ cmd, args }) => {
+  if (process.platform !== 'win32') return { error: 'A Bluetooth-kezelés csak Windowson működik.' };
+  const list = Array.isArray(args) ? args : []; // az első paraméter eszközcím, idő, kapcsoló vagy végpont; más nem jut tovább
+  if (['connect', 'disconnect', 'pair', 'forget', 'calls', 'repair'].includes(cmd) && !/^[0-9a-f]{12}$/i.test(list[0])) return { error: 'Hibás eszközcím.' };
+  return btCall(String(cmd), list.slice(0, 2));
+});
 handle('outputs', () => win32?.audio.outputs() ?? []);
 handle('displays', () => screen.getAllDisplays().map((d, i) => ({ id: d.id, name: `${i + 1}. képernyő (${d.size.width}×${d.size.height})`, primary: d.id === screen.getPrimaryDisplay().id })));
 handle('prefs', (change) => {

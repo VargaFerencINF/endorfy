@@ -134,6 +134,17 @@ tankGame.kill(); await until('a játék után a fények visszaállnak', () => pa
 await click('World of Tanks kikapcsolása');
 await click('Counter-Strike 2 kikapcsolása'); await until('kikapcsoláskor eltűnik a beállítófájl', () => !existsSync(path.join(cfg, 'gamestate_integration_kopogo.cfg')));
 
+// Bluetooth-modul: betöltődik a külön folyamatában, adapter nélkül is értelmesen válaszol; a hangkimenet és a mikrofon valóban vált
+const bt = (cmd, ...args) => page.evaluate(([c, a]) => desktop.bt(c, a), [cmd, args]);
+const snap = await bt('snapshot'); console.log('bluetooth:', JSON.stringify(snap).slice(0, 300)); assert.ok(!snap.error, snap.error); assert.ok([0, 1, 2, 3].includes(snap.value.power), `rádió: ${snap.value.power}`);
+if (!snap.value.adapter) { assert.match((await bt('search', 1)).error, /adapter/); assert.equal((await bt('diagnose', '')).value[0].state, 'bad'); }
+assert.match((await bt('connect', 'x;y')).error, /Hibás/); assert.match((await bt('constructor')).error, /Ismeretlen/); console.log('ok: a Bluetooth-modul él');
+if (outputs.length > 1) {
+  const main = async () => (await page.evaluate(() => desktop.outputs())).find((o) => o.main).id, first = await main(), other = outputs.find((o) => o.id !== first).id;
+  assert.equal((await bt('output', other)).value, true); await until('a hangkimenet átváltott', async () => (await main()) === other); await bt('output', first); await until('a hangkimenet visszaváltott', async () => (await main()) === first);
+}
+const mic = (w) => page.evaluate((x) => desktop.mic(x), w); if (await mic(0) !== 2) { assert.equal(await mic(1), 1); assert.equal(await mic(0), 1); assert.equal(await mic(2), 0); console.log('ok: a mikrofon némítható'); } else console.log('nincs mikrofon a próbagépen');
+
 // A G HUB futását észreveszi
 assert.equal(await page.evaluate(() => desktop.hubRunning()), false);
 const hubExe = path.join(steam, 'lghub_agent.exe'); copyFileSync('C:\\Windows\\System32\\PING.EXE', hubExe); spawn(hubExe, ['-n', '60', '127.0.0.1'], { stdio: 'ignore' });

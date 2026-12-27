@@ -11,6 +11,7 @@ export const SMART = {
   brighter: ['Élő fény világosabb', 'Fény+'], dimmer: ['Élő fény sötétebb', 'Fény-'], surprise: ['Meglepetés hangulat', 'Lepj meg'],
   tank: ['Tanklövés lejátszása', 'Tank'], tank2: ['Tanklövés 2 lejátszása', 'Tank2'], boom: ['Robbanás lejátszása', 'Bumm'], duel: ['Tankpárbaj lejátszása', 'Párbaj'], air: ['Légicsapás lejátszása', 'Légi'],
   mines: ['Aknamező lejátszása', 'Akna'], nuke: ['Atombomba lejátszása', 'Atom'], huey: ['Helikopterek lejátszása', 'Heli'], jungle: ['Dzsungelharc lejátszása', 'Dzsung'], napalm: ['Napalm lejátszása', 'Napalm'],
+  headset: ['Fejhallgató be és ki', 'Fejh.'], mic: ['Mikrofon némítása', 'Mik.'],
   timer: ['Időzítő indítása vagy leállítása', 'Időzítő'],
 };
 export const RISKY = ['open', 'url', 'text'];
@@ -112,6 +113,8 @@ export function createExtras(app) {
       case 'dark': app.setDark(!app.isDark()); break;
       case 'brighter': case 'dimmer': l.bright = Math.max(10, Math.min(100, l.bright + (a.do === 'brighter' ? 15 : -15))); app.osd('light', 'Fényerő', { value: l.bright }); persist(); render(); break;
       case 'tank': case 'tank2': case 'boom': case 'duel': case 'air': case 'mines': case 'nuke': case 'huey': case 'jungle': case 'napalm': playScene(a.do); break;
+      case 'headset': await app.headset(); break;
+      case 'mic': await app.toggleMic(); break;
       case 'surprise': surprise(); break;
       case 'timer': if (timer) stopTimer(); else startTimer(Number(a.value) || 25); break;
       default:
@@ -135,6 +138,8 @@ export function createExtras(app) {
       a.do === 'profile' && select(a.value, state.profiles.map((p) => [p.id, p.name]), (v) => put({ ...a, value: v }), { 'aria-label': 'Profil' }),
       a.do === 'timer' && h('label', { class: 'row' }, 'Hány perc', h('input', { type: 'number', min: 1, max: 600, value: a.value, onchange: (e) => put({ ...a, value: String(Math.max(1, Math.min(600, Number(e.target.value) || 25))) }) })),
       RISKY.includes(a.do) && !a.trusted && h('div', { class: 'stack' }, h('p', {}, 'Ez importált profilból jött. Nézd meg, mit csinál, és csak akkor engedélyezd, ha megbízol benne.'), h('button', { class: 'cap', onclick: () => put({ ...a, trusted: true }) }, 'Engedélyezés')),
+      a.do === 'headset' && h('p', { class: 'soft' }, state.headset.addr ? `Ezt kapcsolja: ${state.headset.name}. Csatlakozik, és átteszi rá a hangot; ha már azon szól, leválasztja.` : 'Előbb válaszd ki a fejhallgatódat a Bluetooth oldalon.'),
+      a.do === 'mic' && h('p', { class: 'soft' }, 'Amíg a mikrofon néma, ez a billentyű pirosan világít (Élő effekt és Festés közben).'),
       h('p', { class: 'soft' }, 'Csak akkor működik, amikor az Arclight fut. A háttérben is futhat.'),
     ];
   }

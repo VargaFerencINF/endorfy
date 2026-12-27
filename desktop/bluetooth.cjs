@@ -1,0 +1,137 @@
+// Bluetooth-logika: a natív hívásokból megbízható műveleteket rak össze. A hívásokat paraméterként kapja, így eszköz nélkül is tesztelhető.
+const MUSIC = 0, CALL = 1, REMOTE = 2, INPUT = 3; // szolgáltatások sorrendje a natív modulban
+const ACTIVE = 1;
+const rows = (t) => String(t).split('\n').filter(Boolean).map((l) => l.split('\t'));
+
+class BtError extends Error { constructor(code, message) { super(message); this.code = code; } }
+const FAIL = {
+  radio: 'Nem látok bekapcsolt Bluetooth-adaptert ezen a gépen.',
+  silent: 'A fejhallgató nem válaszol. Kapcsold be, tedd közelebb, és nézd meg, nem a telefonodhoz csatlakozik-e éppen.',
+  unpaired: 'Ez az eszköz nincs párosítva. Tedd párosítás módba, keresd meg, és párosítsd.',
+};
+const PAIR = { 258: 'Az eszköz nem válaszolt időben. Tedd újra párosítás módba.', 1223: 'A párosítás megszakadt.', 1244: 'Az eszköz elutasította a párosítást. Tedd újra párosítás módba, és próbáld még egyszer.', 21: FAIL.radio, 1167: 'Az eszköz nem érhető el. Tedd közelebb, és párosítás módba.' };
+
+// Az osztálykódból: mi ez az eszköz
+function kindOf(cls) {
+  const major = (cls >> 8) & 31, minor = (cls >> 2) & 63;
+  if (major === 4) return [1, 2, 6].includes(minor) ? 'headset' : [5, 7, 8, 10].includes(minor) ? 'speaker' : 'audio';
+  return { 1: 'computer', 2: 'phone', 5: 'input' }[major] ?? 'other';
+}
+
+class Bluetooth {
+  constructor(api, { sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now } = {}) { this.api = api; this.sleep = sleep; this.now = now; this.lines = []; this.started = now(); this.chain = Promise.resolve(); }
+  log(text) { this.lines.push(`${((this.now() - this.started) / 1000).toFixed(1).padStart(7)}  ${text}`); if (this.lines.length > 400) this.lines.shift(); }
+  // Egyszerre csak egy művelet: két párhuzamos csatlakozás egymást bontaná
+  one(job) { const run = this.chain.then(job); this.chain = run.catch(() => {}); return run; }
+
+  adapter() { const [a] = rows(this.api.radio()); return a ? { address: a[0], maker: Number(a[1]), name: a[2] ?? '' } : null; }
+  // Az eszközök a hozzájuk tartozó hangvégpontokkal és töltöttséggel
+  list(rounds = 0) {
+    const nodes = rows(this.api.nodes()), ends = rows(this.api.endpoints()).map(([id, flow, state, bt, main, box, name]) => ({ id, mic: flow === '1', live: Number(state) === ACTIVE, bt: bt === '1', main: main === '1', box, name }));
+    const devices = rows(this.api.devices('', rounds)).map(([addr, cls, connected, known, paired, services, name]) => {
+      const boxes = new Set(nodes.filter(([id]) => id.toUpperCase().includes(addr.toUpperCase())).map((n) => n[1]).filter(Boolean)), levels = nodes.filter((n) => boxes.has(n[1])).map((n) => Number(n[2])).filter((v) => v >= 0);
+      const mine = ends.filter((e) => e.bt && boxes.has(e.box)), on = Number(services), out = mine.filter((e) => !e.mic);
+      return { addr, name: (name || '').trim() || addr.replace(/(..)(?=.)/g, '$1:').toUpperCase(), kind: kindOf(Number(cls)), connected: connected === '1', paired: paired === '1', known: known === '1', battery: connected === '1' && levels.length ? Math.max(...levels) : null,
+        music: !!(on & 1), calls: !!(on & 2), ready: out.some((e) => e.live), main: out.some((e) => e.main), ends: mine };
+    });
+    return { devices, ends };
+  }
+  snapshot() {
+    const adapter = this.adapter(), power = adapter ? 1 : this.api.power('', 0), { devices, ends } = adapter ? this.list() : { devices: [], ends: rows(this.api.endpoints()).map((e) => ({ id: e[0], mic: e[1] === '1', main: e[4] === '1', name: e[6], bt: e[3] === '1' })) };
+    return { adapter, power, devices: devices.filter((d) => d.paired || d.known), output: ends.find((e) => !e.mic && e.main) ?? null };
+  }
+  find(addr) { return this.list().devices.find((d) => d.addr === addr) ?? null; }
+  async until(addr, test, ms) { const end = this.now() + ms; for (;;) { const d = this.find(addr); if (d && test(d)) return d; if (this.now() >= end) return null; await this.sleep(400); } }
+  need() { if (!this.adapter()) throw new BtError('radio', FAIL.radio); }
+
+  search(seconds = 10) { return this.one(async () => { this.need(); this.log(`Keresés ${seconds} mp-ig`); const { devices } = this.list(Math.max(1, Math.round(seconds / 1.28))); this.log(`Talált eszközök: ${devices.map((d) => `${d.name} (${d.kind}${d.paired ? ', párosítva' : ''})`).join(', ') || 'semmi'}`); return devices; }); }
+
+  // Csatlakozás három, egyre erősebb módszerrel. Sikernek az számít, ha a hangkimenet is él.
+  connect(addr, { makeDefault = true } = {}) { return this.one(() => this.#connect(addr, makeDefault)); }
+  async #connect(addr, makeDefault) {
+    this.need();
+    let d = this.find(addr); if (!d?.paired) throw new BtError('unpaired', FAIL.unpaired);
+    this.log(`Csatlakozás: ${d.name}`);
+    if (!d.ready) {
+      if (!d.music) { this.log(`A zene szolgáltatás ki volt kapcsolva, bekapcsolom: ${this.api.service(addr, MUSIC, 1)}`); d = await this.until(addr, (x) => x.ends.some((e) => !e.mic), 9000) ?? this.find(addr) ?? d; }
+      let ok = d.ready ? d : null;
+      for (let i = 1; i <= 2 && !ok; i++) {
+        const codes = d.ends.filter((e) => !e.live).map((e) => (this.api.link(e.id, 1) >>> 0).toString(16)); this.log(`${i}. kérés a hangmeghajtónak: ${codes.join(', ') || 'nincs végpont'}`);
+        ok = await this.until(addr, (x) => x.ready, codes.length ? 7000 : 500); if (!ok) d = this.find(addr) ?? d;
+      }
+      if (!ok) { // a szolgáltatások újraindítása új kapcsolatot épít, és a beragadt állapotot is törli
+        const calls = d.calls; this.log('Szolgáltatások újraindítása');
+        try { this.log(`ki: ${this.api.service(addr, MUSIC, 0)}${calls ? `, ${this.api.service(addr, CALL, 0)}` : ''}`); await this.sleep(1200); } finally { this.log(`be: ${this.api.service(addr, MUSIC, 1)}${calls ? `, ${this.api.service(addr, CALL, 1)}` : ''}`); }
+        ok = await this.until(addr, (x) => x.ready, 5000);
+        if (!ok) { d = this.find(addr) ?? d; d.ends.filter((e) => !e.live).forEach((e) => this.api.link(e.id, 1)); ok = await this.until(addr, (x) => x.ready, 8000); }
+      }
+      if (!ok) { this.log('Nem sikerült'); throw new BtError('silent', FAIL.silent); }
+      d = ok;
+    }
+    this.log('Csatlakozva');
+    if (makeDefault && !d.main) this.output(d.ends.find((e) => !e.mic && e.live)?.id);
+    return this.find(addr) ?? d;
+  }
+  disconnect(addr, back) { return this.one(async () => {
+    this.need(); const d = this.find(addr); if (!d) return null;
+    if (back) this.output(back); // előbb a hang megy vissza, hogy ne szakadjon meg
+    for (const e of d.ends.filter((x) => x.live)) this.log(`Leválasztás: ${(this.api.link(e.id, 0) >>> 0).toString(16)}`);
+    const off = await this.until(addr, (x) => !x.ready, 6000); this.log(off ? 'Leválasztva' : 'Még él a kapcsolat'); return off ?? this.find(addr);
+  }); }
+  output(id) { if (!id) return false; const code = this.api.setDefault(id) >>> 0; this.log(`Alapértelmezett kimenet: ${code ? `hiba ${code.toString(16)}` : 'átállítva'}`); return code === 0; }
+
+  pair(addr) { return this.one(async () => {
+    this.need(); this.log(`Párosítás: ${addr}`);
+    let code = this.api.pair(addr) >>> 0;
+    if (code === 1244 || code === 258) { this.log(`Első próba: ${code}, újra`); await this.sleep(1500); code = this.api.pair(addr) >>> 0; }
+    if (code && code !== 259) { this.log(`Párosítási hiba: ${code}`); throw new BtError('pair', PAIR[code] ?? `A párosítás nem sikerült (${code}). Tedd újra párosítás módba, és próbáld még egyszer.`); }
+    const d = await this.until(addr, (x) => x.paired, 6000); if (!d) throw new BtError('pair', PAIR[1244]);
+    if (d.kind === 'input') { this.log(`Beviteli eszköz bekapcsolása: ${this.api.service(addr, INPUT, 1)}`); return this.find(addr); }
+    if (!['headset', 'speaker', 'audio'].includes(d.kind)) return d;
+    for (const s of [MUSIC, CALL, REMOTE]) this.log(`Szolgáltatás ${s}: ${this.api.service(addr, s, 1)}`);
+    await this.until(addr, (x) => x.ends.some((e) => !e.mic), 15000); // a Windows ilyenkor telepíti a meghajtót
+    return this.#connect(addr, true);
+  }); }
+  forget(addr) { return this.one(async () => { const code = this.api.remove(addr) >>> 0; this.log(`Elfelejtés: ${code}`); if (code && code !== 1168) throw new BtError('remove', `Nem sikerült eltávolítani (${code}).`); return true; }); }
+  // Csak zene: kihangosító nélkül a Windows nem tud a rossz minőségű „telefonos” hangra váltani
+  calls(addr, on) { return this.one(async () => { this.need(); const code = this.api.service(addr, CALL, on ? 1 : 0) >>> 0; this.log(`Mikrofon ${on ? 'be' : 'ki'}: ${code}`); if (code && code !== 1060 && code !== 87) throw new BtError('service', `Nem sikerült átállítani (${code}).`); await this.sleep(800); return this.find(addr); }); }
+  power(on) { return this.one(async () => { const s = this.api.power('', on ? 1 : 2); this.log(`Bluetooth ${on ? 'be' : 'ki'}: ${s}`); if (on && s !== 1) throw new BtError('radio', s === 0 ? FAIL.radio : 'A Bluetooth-t nem sikerült bekapcsolni. Nézd meg, nincs-e repülőgép mód vagy külön kapcsoló a gépen.'); await this.sleep(on ? 1500 : 300); return this.snapshot(); }); }
+  // Javítás: tiszta lappal épít új kapcsolatot, a párosítás megtartásával
+  repair(addr) { return this.one(async () => {
+    this.need(); const d = this.find(addr); if (!d?.paired) throw new BtError('unpaired', FAIL.unpaired);
+    this.log(`Javítás: ${d.name}`); const calls = d.calls;
+    d.ends.filter((e) => e.live).forEach((e) => this.api.link(e.id, 0)); await this.sleep(800);
+    for (const s of [CALL, MUSIC]) this.api.service(addr, s, 0); await this.sleep(2500);
+    for (const s of calls ? [MUSIC, CALL] : [MUSIC]) this.log(`Szolgáltatás ${s} be: ${this.api.service(addr, s, 1)}`);
+    await this.until(addr, (x) => x.ends.some((e) => !e.mic), 15000);
+    return this.#connect(addr, true);
+  }); }
+
+  // Hibakeresés: sorban végignézi, hol akad el. fix: mit lehet rajta egy gombbal javítani
+  diagnose(addr) { return this.one(async () => {
+    const out = [], add = (state, title, text, fix) => out.push({ state, title, text, ...(fix ? { fix } : {}) });
+    const adapter = this.adapter(), power = adapter ? 1 : this.api.power('', 0);
+    if (!adapter) { add('bad', 'Bluetooth-adapter', power === 2 ? 'Van adapter, de ki van kapcsolva.' : power === 3 ? 'A Windows letiltotta az adaptert.' : 'Nincs a gépben Bluetooth, vagy nincs hozzá illesztőprogram. Asztali géphez egy kis USB-s adapter is elég.', power === 2 ? 'power' : undefined); }
+    else add('ok', 'Bluetooth-adapter', adapter.name || 'Működik.');
+    const need = [['bthserv', 'Bluetooth-támogatás'], ['BthAvctpSvc', 'Hang távvezérlése'], ['BTAGService', 'Hanggal kapcsolatos átjáró'], ['Audiosrv', 'Windows hang']], stopped = need.filter(([n]) => this.api.winService(n) === 1);
+    // A Bluetooth-szolgáltatások igény szerint indulnak: csak adapter mellett baj, ha állnak
+    add(stopped.length && adapter ? 'warn' : 'ok', 'Windows-szolgáltatások', stopped.length && adapter ? `Áll: ${stopped.map((s) => s[1]).join(', ')}. Indítsd újra a gépet, ha a csatlakozás nem megy.` : 'Rendben futnak.');
+    if (!adapter) return out;
+    const d = addr ? this.find(addr) : null;
+    if (!d) { add('warn', 'Fejhallgató', addr ? 'A kiválasztott fejhallgató már nincs a párosítottak között.' : 'Még nincs kiválasztott fejhallgató. Keresd meg, és párosítsd.', 'search'); return out; }
+    if (!d.paired) { add('bad', 'Párosítás', FAIL.unpaired, 'search'); return out; }
+    add('ok', 'Párosítás', `${d.name} párosítva van.`);
+    if (!d.music) add('bad', 'Zene szolgáltatás', 'Ki van kapcsolva, ezért nem lehet rajta zenét hallgatni.', 'repair');
+    else if (!d.ends.some((e) => !e.mic)) add('bad', 'Hangmeghajtó', 'A Windows nem készített hangkimenetet ehhez a fejhallgatóhoz.', 'repair');
+    else add('ok', 'Zene szolgáltatás', 'Be van kapcsolva, és van hangkimenete.');
+    if (!d.ready) add('bad', 'Kapcsolat', d.connected ? 'A fejhallgató látszik, de a hang nem épült fel.' : FAIL.silent, d.connected ? 'repair' : 'connect');
+    else {
+      add('ok', 'Kapcsolat', 'Él, a hang átmegy.');
+      add(d.main ? 'ok' : 'warn', 'Hangkimenet', d.main ? 'A gép hangja a fejhallgatón szól.' : 'A gép hangja most máshol szól.', d.main ? undefined : 'output');
+      if (d.battery === null) add('ok', 'Töltöttség', 'Ez a fejhallgató nem árulja el a Windowsnak.'); else add(d.battery <= 20 ? 'warn' : 'ok', 'Töltöttség', `${d.battery}%${d.battery <= 20 ? ', tedd töltőre' : ''}`);
+    }
+    if (d.calls) add('warn', 'Hangminőség', 'Ha egy program a fejhallgató mikrofonját használja, a zene tompa lesz. Ha van külön mikrofonod, kapcsold be a „Csak zene” módot.', 'music'); else add('ok', 'Hangminőség', '„Csak zene” módban van, a hang nem romolhat el.');
+    out.forEach((x) => this.log(`[${x.state}] ${x.title}: ${x.text}`)); return out;
+  }); }
+}
+module.exports = { Bluetooth, BtError, kindOf, FAIL };

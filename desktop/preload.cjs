@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld('desktop', {
   panicStart: () => ipcRenderer.send('panic-start'),
   onUpdate: on('update'), update: () => ipcRenderer.invoke('update'),
   osd: (d) => ipcRenderer.invoke('osd', d),
+  mic: (want) => ipcRenderer.invoke('mic', want),
+  bt: (cmd, args) => ipcRenderer.invoke('bt', { cmd, args }),
   quitReady: () => ipcRenderer.send('quit-ready'),
   open: (target) => ipcRenderer.invoke('open', target),
   type: (text) => ipcRenderer.invoke('type', text),
