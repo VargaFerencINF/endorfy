@@ -106,9 +106,9 @@ export function createMouse(app) {
     const w = m.hw, c = hexToRgb(w.color), k = w.brightness / 100, s = t * (5000 / w.period) * 0.2;
     return [0, 1, 2].map((i) => (w.mode === 'static' ? c : w.mode === 'breathing' ? c.map((v) => v * Math.sin(Math.PI * (s % 1)) ** 2) : hsl(s + (w.mode === 'cycle' ? 0 : i * (w.right ? -0.12 : 0.12)))).map((v) => v * k));
   }
-  function tick(colors, keys, now, dark, clicks = [], game = null) {
+  function tick(colors, keys, now, dark, clicks = []) {
     const m = light(), t = now / 1000, level = dark ? null : dpiShow(now);
-    let zones = dark || m.light === 'off' ? [[0, 0, 0], [0, 0, 0], [0, 0, 0]] : m.light === 'sync' ? (game ?? mouseZones(colors, keys)).map((c) => c.map((v) => Math.round((v * m.bright) / 100))) : m.light === 'own' ? ownZones(m, t * m.speed, input) : preview(m, t);
+    let zones = dark || m.light === 'off' ? [[0, 0, 0], [0, 0, 0], [0, 0, 0]] : m.light === 'sync' ? mouseZones(colors, keys).map((c) => c.map((v) => Math.round((v * m.bright) / 100))) : m.light === 'own' ? ownZones(m, t * m.speed, input) : preview(m, t);
     if (level) zones = [0, 1, 2].map(() => DPI_COLORS[level.level % DPI_COLORS.length]);
     else if (!dark && ['sync', 'own'].includes(m.light)) zones = clickMouse(zones, clicks, t).map((c) => c.map(Math.round));
     if (!document.hidden && !holder.hidden) for (const p of paths) p.style.stroke = `rgb(${zones[p.dataset.zone].map((v) => 34 + Math.round(v * 0.867))})`;

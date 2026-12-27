@@ -5,7 +5,7 @@ import { LEGENDS, MODIFIERS, MEDIA, SHORTCUTS, MACRO_MODES, PRODUCTS, usageLabel
 import { MusicAnalyser, spectrum } from '../lights/music.js';
 import { h, select, slider, toast, ask, download } from './ui.js';
 import { createExtras, assignSlots, slotCode, slotKeys, isNight } from '../extras/extras.js';
-import { DEMO_LENGTH, GameLink, demoState } from '../lights/gamelink.js';
+import { DEMO_LENGTH, GameLink, demoSound, demoState } from '../lights/gamelink.js';
 import { clickAlive, clickLight, cover, dpiLight } from '../lights/reactions.js';
 import { createMouse } from '../mouse/panel.js';
 import { clearTiles, drawTiles, tile } from './gallery.js';
@@ -202,8 +202,10 @@ function gameLights(now) {
     const t = (now - demo.from) / 1000;
     if (t > DEMO_LENGTH) { demo = null; link.reset(); return false; }
     if (now - demoAt > 60) { demoAt = now; link.update(demo.game, demoState(demo.game, t), now / 1000); }
+    if (demo.game === 'wot') link.hear(demoSound(t), now / 1000);
     return link.active(now / 1000);
   }
+  if (tanks()) link.hear(input.music, now / 1000);
   return !!link.game && state.games[link.game] && link.active(now / 1000);
 }
 function mouseClick(button) {
@@ -217,7 +219,7 @@ addEventListener('pointerdown', (e) => { if (!watching.click || safe) mouseClick
 async function tick() {
   const now = performance.now(), p = profile();
   readSource();
-  let colors = computeColors(now), shown = null, override = true, scene = null, inGame = false;
+  let colors = computeColors(now), shown = null, override = true, scene = null;
   if (extras.game) {
     const g = extras.game.colors(now); extras.gameTick();
     colors = new Map(keys.map((k) => [k.id, g.get(k.id) ?? [0, 0, 0]]));
@@ -229,7 +231,7 @@ async function tick() {
   } else if (dark || (native() && state.auto.sleep && system.idle >= state.auto.sleep * 60)) {
     colors = new Map(keys.map((k) => [k.id, [0, 0, 0]]));
   } else if (gameLights(now)) {
-    colors = link.colors(keys, now / 1000); inGame = true;
+    colors = link.colors(keys, now / 1000);
   } else {
     override = false;
     clicks = clicks.filter((c) => clickAlive(c, now / 1000));
@@ -240,7 +242,7 @@ async function tick() {
   if (level) { colors = dpiLight(colors, N_ROW, level); override = true; }
   paintScreen(shown ?? colors, now);
   drawTiles(keys, now);
-  mouse.tick(colors, keys, now, dark || (native() && !!state.auto.sleep && system.idle >= state.auto.sleep * 60), clicks, inGame ? link.mouse(now / 1000) : null);
+  mouse.tick(colors, keys, now, dark || (native() && !!state.auto.sleep && system.idle >= state.auto.sleep * 60), clicks);
   const wantLive = kb && !busy && (override || p.light === 'live' || p.light === 'paint');
   if (sending || !kb || busy) return;
   sending = true;
@@ -269,7 +271,8 @@ function stopSource() {
   source = null; input.screen = null; input.music.reset(); input.bands = input.music.bands;
 }
 // Mire van most szükség: 'audio', 'screen' vagy semmire. A zenére villogó egér is kérhet hangot.
-const currentNeed = () => (profile().light === 'live' && !(safe && LIVE_EFFECTS[profile().live.effect]?.needs === 'screen') && LIVE_EFFECTS[profile().live.effect]?.needs) || (mouse.needsAudio() ? 'audio' : null);
+const tanks = () => state.games.wot && link.game === 'wot' && link.active(performance.now() / 1000);
+const currentNeed = () => (profile().light === 'live' && !(safe && LIVE_EFFECTS[profile().live.effect]?.needs === 'screen') && LIVE_EFFECTS[profile().live.effect]?.needs) || (mouse.needsAudio() || tanks() ? 'audio' : null);
 let sourceTry = 0, nativeAsked = false, outputs = [], mics = [];
 const nativeAudio = () => native() && !!desktop.audio;
 // A választható hangforrások: Windowson minden kimenet, és mindenhol a mikrofonok
@@ -623,11 +626,12 @@ const actionKind = (a) => (!a ? 'factory' : a.type === 'raw' ? 'media' : a.type)
 const LINKED = {
   cs2: { name: 'Counter-Strike 2', text: 'A felső sor az életerőd, a számsor a tárad. Lövésre lövedék fut végig, ölésre robbanás jön, a bomba egyre gyorsabban villog, a vakítótól minden kifehéredik.', after: 'Ha fut a CS2, indítsd újra.' },
   wrc: { name: 'EA SPORTS WRC', text: 'A felső sor a fordulatszám, és villog, amikor váltani kell. A számsor a fokozatot mutatja, a W a gázt, az S a féket, a szóköz a kéziféket. Az út csíkjai a sebességgel futnak.', after: 'Ha fut a WRC, indítsd újra.' },
-  wot: { name: 'World of Tanks', text: 'A billentyűzet a tankod: a lánctalp a sebességeddel gördül, a cső lövéskor hátrarúg, tűznél lángol, találatkor megremeg. A felső sor az életerőd, a számsor a töltés vagy a tár. Ha észrevettek, az Esc villog. Az egér töltés közben piros, lövésre készen zöld.', after: 'Ha fut a World of Tanks, indítsd újra.', note: 'Bekapcsoláskor egy kis kiegészítő (mod) kerül a játékba. Csak a saját tankod állapotát küldi el erre a gépre, az ellenfelekről semmit.' },
+  wot: { name: 'World of Tanks', text: 'Mod nélkül, a játék hangjából dolgozik: nagy dörrenésre a billentyűzeten álló tank lő, kisebbre távolabb csapódik be valami, a lánctalp a motorhangra gördül. A számsor a hangsávokat, a felső sor a hangerőt mutatja.', after: 'A fények maguktól indulnak a játékkal.', note: 'A játékba semmi nem kerül, és a játékból sem olvas semmit. Ezért az életerőt és a töltést nem tudja mutatni.' },
 };
 async function setGame(game, on) {
-  await desktop.gameSetup(game, on);
+  if (game !== 'wot') await desktop.gameSetup(game, on);
   state.games[game] = on; delete linkError[game]; persist(); await sendGames();
+  if (game === 'wot' && !on) { link.reset(); if (source && !currentNeed()) stopSource(); }
   toast(on ? `Bekapcsolva. ${LINKED[game].after}` : 'Kikapcsolva.');
   render();
 }
@@ -646,7 +650,7 @@ function gamesPanel() {
   const card = (id) => h('div', { class: 'card stack' }, h('h2', {}, LINKED[id].name), h('p', { class: 'soft' }, LINKED[id].text), LINKED[id].note && h('p', { class: 'soft' }, LINKED[id].note),
     h('div', { class: 'row' }, native() && h('button', { class: `cap${g[id] ? '' : ' strong'}`, 'aria-label': `${LINKED[id].name} ${g[id] ? 'kikapcsolása' : 'bekapcsolása'}`, onclick: guard(() => setGame(id, !g[id])) }, g[id] ? 'Kikapcsolás' : 'Bekapcsolás'),
       h('button', { class: 'cap', 'aria-label': `${LINKED[id].name} bemutató`, onclick: () => { link.reset(); demo = demo?.game === id ? null : { game: id, from: performance.now() }; } }, 'Bemutató')),
-    native() && h('p', { class: linkError[id] ? 'error' : 'soft' }, linkError[id] ?? (g[id] ? (link.game === id && link.active(performance.now() / 1000) && !demo ? 'Érkezik az adat a játékból.' : 'Várom a játékot.') : 'Ki van kapcsolva.')));
+    native() && h('p', { class: linkError[id] ? 'error' : 'soft' }, linkError[id] ?? (g[id] ? (link.game === id && link.active(performance.now() / 1000) && !demo ? (id === 'wot' ? (source?.an ? 'Hallom a játékot.' : 'Fut a játék, de még nem hallom.') : 'Érkezik az adat a játékból.') : 'Várom a játékot.') : 'Ki van kapcsolva.')));
   return [!native() && h('p', {}, 'A játékhoz kötött fények a telepített Windows-programban működnek. A bemutató itt is megy.'),
     h('div', { class: 'cols even' }, card('wot'), h('div', { class: 'stack' }, card('cs2'), card('wrc'))),
     h('div', { class: 'below card stack' }, h('h2', {}, 'Védett mód'),
@@ -957,12 +961,15 @@ async function startDesktop() {
   desktop.onSystem((s) => { system = s; });
   desktop.onClick?.(mouseClick);
   desktop.onSafe?.(setSafe);
-  desktop.onGame?.(({ game, data, error }) => {
+  desktop.onGame?.(({ game, data, error, note }) => {
+    if (note) { toast(note); return; }
     if (error) { linkError[game] = error; if (view === 'games') render(); return; }
     if (demo) return;
     const was = link.game === game && link.active(performance.now() / 1000);
     link.update(game, data, performance.now() / 1000);
-    if (view === 'games' && was !== link.active(performance.now() / 1000)) render();
+    if (was === link.active(performance.now() / 1000)) return;
+    if (game === 'wot' && was && source && !currentNeed()) stopSource();
+    if (view === 'games' || game === 'wot') render(); // a render indítja a hang figyelését is
   });
   await sendGames();
   desktop.onHotkey(guard((id) => extras.runSmart(id.startsWith('m') ? state.mouse.smart[id.slice(1)] : profile().keymap[id])));

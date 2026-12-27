@@ -1,5 +1,10 @@
 # Változások
 
+## 2.6.1 (2026-12-27)
+
+- **A World of Tanks mod teljesen kikerült.** A program induláskor azt is törli, amit a 2.6.0 a játékba tett.
+- A World of Tanks fényei mostantól a játék hangjából dolgoznak: dörrenésre a tank lő, a motorhangra gördül. Életerőt és töltést így nem mutat.
+
 ## 2.6.0 (2026-12-27)
 
 - **World of Tanks**: a billentyűzet a tankod. A lánctalp a valódi sebességgel gördül, lövéskor a cső hátrarúg, tűznél lángol, találatkor megremeg. A felső sor az életerő, a számsor a töltés vagy a tár, az Esc a hatodik érzék. Kilövés, kivédett találat, győzelem és vereség is látszik.

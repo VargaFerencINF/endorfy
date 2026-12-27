@@ -15,6 +15,10 @@ const dir = path.join(process.env.LOCALAPPDATA, 'Programs', 'Kopogo'), exe = pat
 
 execFileSync(setup, ['/S'], { stdio: 'inherit' });
 await until('telepítve', () => existsSync(exe));
+// A 2.6.0 modja egy korábbi telepítésből: az első indításnak ki kell vennie
+const oldGame = mkdtempSync(path.join(os.tmpdir(), 'wot-')), oldMod = path.join(oldGame, 'mods', '2.4.2.2', 'kopogo.lights_1.0.0.wotmod');
+mkdirSync(path.dirname(oldMod), { recursive: true }); writeFileSync(oldMod, 'x'); writeFileSync(path.join(oldGame, 'paths.xml'), '<Path>./mods/2.4.2.2</Path>');
+const center = path.join(process.env.ProgramData, 'Wargaming.net', 'GameCenter'); mkdirSync(center, { recursive: true }); writeFileSync(path.join(center, 'preferences.xml'), `<a><working_dir>${oldGame}</working_dir></a>`);
 const app = spawn(exe, ['--remote-debugging-port=9333'], { stdio: 'inherit' });
 let browser;
 await until('elindult', async () => { try { browser = await chromium.connectOverCDP('http://127.0.0.1:9333'); return browser.contexts()[0].pages().length > 0; } catch { return false; } });
@@ -23,6 +27,7 @@ page.on('pageerror', (e) => errors.push(e.message));
 const prefs = await page.evaluate(() => desktop.prefs());
 console.log(prefs);
 assert.equal(prefs.native, true, 'a natív modul betöltődött');
+await until('a régi World of Tanks modot kivette', () => !existsSync(oldMod));
 
 const fake = (await build({ entryPoints: ['tests/helpers/fake.js'], bundle: true, write: false, format: 'iife', globalName: 'Fake' })).outputFiles[0].text;
 await page.addInitScript(`${fake};window.dev=new Fake.FakeDevice({productId:0x76});dev.collections=[{usagePage:0xff1c}];const hid=new EventTarget();hid.getDevices=async()=>[dev];Object.defineProperty(navigator,'hid',{value:hid});`);
@@ -95,16 +100,19 @@ await until('a WRC beállítása a helyére került', () => JSON.parse(readFileS
 const udp = dgram.createSocket('udp4'), lap = Buffer.alloc(31); [1, 7000, 8000, 40, 1, 0, 0].forEach((v, i) => lap.writeFloatLE(v, i * 4)); lap[28] = 4;
 await until('a WRC fokozata látszik a számsoron', async () => { for (let i = 0; i < 6; i++) { udp.send(lap, 38272, '127.0.0.1'); await sleep(50); } return (await led(25)).every((v) => v === 255); });
 udp.close();
-// World of Tanks: a mod a játék aktuális mappájába kerül, és az adata látszik
-const wot = path.join(steam, 'steamapps', 'common', 'World of Tanks', 'eu'); mkdirSync(wot, { recursive: true }); writeFileSync(path.join(wot, 'paths.xml'), '<root><Paths><Path>./res_mods/2.4.2.2</Path><Path mask="*.wotmod">./mods/2.4.2.2</Path></Paths></root>');
+// World of Tanks: mod nélkül, a játék hangjából. A „játék” egy átnevezett ping, a hangot a teszt adja.
 await click('World of Tanks bekapcsolása');
-await until('a World of Tanks modja a helyére került', () => existsSync(path.join(wot, 'mods', '2.4.2.2', 'kopogo.lights_1.0.0.wotmod')));
-const tankUdp = dgram.createSocket('udp4'), tankState = (reload) => Buffer.from(JSON.stringify({ state: 'battle', period: 3, left: 500, win: null, health: 1000, maxHealth: 1000, speed: 5, reload, reloadBase: 8, clip: 1, clipSize: 1, ammo: 20, fire: false, count: { shot: 0, hit: 0, kill: 0, block: 0, seen: 0 } }));
-const drive = async (reload) => { for (let i = 0; i < 6; i++) { tankUdp.send(tankState(reload), 38273, '127.0.0.1'); await sleep(50); } return led(31); };
-await until('a tank töltve: a számsor zöld', async () => (await drive(0))[1] > 200);
-await until('töltés közben a számsor vége sötét', async () => Math.max(...await drive(7)) < 40);
-tankUdp.close();
-await click('World of Tanks kikapcsolása'); await until('kikapcsoláskor a mod eltűnik', () => !existsSync(path.join(wot, 'mods', '2.4.2.2', 'kopogo.lights_1.0.0.wotmod')));
+const tankExe = path.join(steam, 'WorldOfTanks.exe'); copyFileSync('C:\\Windows\\System32\\PING.EXE', tankExe);
+const tankGame = spawn(tankExe, ['-n', '90', '127.0.0.1'], { stdio: 'ignore' });
+await until('a World of Tanks indulását észreveszi', () => page.getByText('mert fut: worldoftanks.exe').isVisible());
+if (outputs.length) {
+  await until('hallja a játékot', () => page.getByText('Hallom a játékot.').isVisible());
+  const booms = spawn('powershell', ['-NoProfile', '-Command', `(New-Object System.Media.SoundPlayer '${path.resolve('dist/dob.wav')}').PlayLooping(); Start-Sleep 40`], { stdio: 'ignore' });
+  await until('dörrenésre lő a tank', () => page.evaluate(async () => { for (let i = 0; i < 60; i++) { if (Math.max(...(dev.live ?? [0]).slice((125 - 52) * 3, (125 - 52) * 3 + 3)) > 200) return true; await new Promise((r) => setTimeout(r, 20)); } return false; }));
+  booms.kill();
+}
+tankGame.kill(); await until('a játék után a fények visszaállnak', () => page.getByText('Várom a játékot.').first().isVisible());
+await click('World of Tanks kikapcsolása');
 await click('Counter-Strike 2 kikapcsolása'); await until('kikapcsoláskor eltűnik a beállítófájl', () => !existsSync(path.join(cfg, 'gamestate_integration_kopogo.cfg')));
 
 // Kattintás másik programban, majd védett mód: egy csalásvédelem nevű folyamat alatt a figyelésnek meg kell állnia

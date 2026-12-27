@@ -46,7 +46,6 @@ A program a leütéseket nem naplózza és nem küldi sehová. Az internetet egy
 ```text
 src/app        felület: ablak, stílus, profilok tárolása
 src/keyboard   a billentyűzet protokollja, modellek, billentyűkódok
-wot-mod        a World of Tanks modja, fordítója és tesztje
 src/mouse      az egér protokollja, fényei és felülete
 src/lights     színek, effektek, jelenetek
 src/extras     automatika, okos billentyűk, hangok, játékok

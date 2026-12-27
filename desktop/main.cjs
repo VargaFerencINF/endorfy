@@ -35,10 +35,10 @@ function cpuLoad() {
 }
 // Védett játék mellett a program nem figyel billentyűt és egeret, nem ír be szöveget, és nem nézi a képernyőt.
 // Nem rejtőzik: tényleg abbahagyja, amit egy csalásvédelem félreérthetne.
-let safe = null, safeSet = { mode: 'auto', apps: [] }, wanted = {};
+let safe = null, safeSet = { mode: 'auto', apps: [] }, wanted = {}, running = false, cleaned = false;
 function checkSafe() {
   let next = null;
-  try { next = safeSet.mode === 'always' ? 'mindig' : win32 ? games.protectedGame(win32.processes(), safeSet.apps) : null; } catch (e) { console.error(e); }
+  try { const names = win32 ? win32.processes() : []; running = names.some((n) => n.toLowerCase() === 'worldoftanks.exe'); next = safeSet.mode === 'always' ? 'mindig' : games.protectedGame(names, safeSet.apps); } catch (e) { console.error(e); }
   if (next === safe) return;
   safe = next;
   watch(wanted);
@@ -166,34 +166,27 @@ handle('games', (set) => {
   safeSet = { mode: set?.safe === 'always' ? 'always' : 'auto', apps: (Array.isArray(set?.apps) ? set.apps : []).map((a) => String(a).toLowerCase()).slice(0, 50) };
   every('safe', !!win32, 2500, checkSafe);
   checkSafe();
-  // A játék frissítései új modmappát nyitnak: a mod magától átkerül oda
-  const refresh = () => games.steamPath().then((s) => { for (const f of games.wotFolders(s, savedWot())) games.setWot(f, true, wotMod); }).catch((e) => console.error('WoT mod:', e.message));
-  if (set?.wot && !timers.wot) refresh();
-  every('wot', !!set?.wot, 300000, refresh);
-  for (const [game, open] of Object.entries({ cs2: (failed) => games.listenCs2(games.readToken(path.join(app.getPath('userData'), 'cs2-kulcs.txt')), (m) => send('game', m), failed), wrc: (failed) => games.listenWrc((m) => send('game', m), failed), wot: (failed) => games.listenWot((m) => send('game', m), failed) })) {
+  if (win32 && !cleaned) { cleaned = true; cleanWot(); }
+  every('wot', !!win32 && !!set?.wot, 2500, () => send('game', { game: 'wot', data: { running } }));
+  for (const [game, open] of Object.entries({ cs2: (failed) => games.listenCs2(games.readToken(path.join(app.getPath('userData'), 'cs2-kulcs.txt')), (m) => send('game', m), failed), wrc: (failed) => games.listenWrc((m) => send('game', m), failed) })) {
     if (!set?.[game]) { links[game]?.(); delete links[game]; } else if (!links[game]) links[game] = open((e) => { delete links[game]; send('game', { game, error: e.code === 'EADDRINUSE' ? 'Egy másik program foglalja a játék kapcsolatát. Indítsd újra a gépet.' : e.message }); });
   }
   return safe;
 });
-const wotMod = path.join(__dirname, 'kopogo.wotmod'), wotFile = () => path.join(app.getPath('userData'), 'wot-mappa.txt');
-const savedWot = () => { try { return fs.readFileSync(wotFile(), 'utf8').trim(); } catch { return null; } };
-async function setupWot(on) {
-  let list = games.wotFolders(await games.steamPath(), savedWot());
-  if (!list.length && on) {
-    const exe = (await dialog.showOpenDialog(win, { title: 'Hol van a World of Tanks? Válaszd ki a WorldOfTanks.exe fájlt.', properties: ['openFile', 'dontAddToRecent'], filters: [{ name: 'WorldOfTanks.exe', extensions: ['exe'] }], buttonLabel: 'Kiválasztás' })).filePaths[0];
-    const folder = exe && [path.dirname(exe), path.dirname(path.dirname(exe))].find(games.isWot);
-    if (!folder) throw new Error('Nem találom a World of Tanks mappáját, ezért nem kapcsoltam be.');
-    fs.writeFileSync(wotFile(), folder); list = [folder];
-  }
-  try { for (const f of list) games.setWot(f, on, wotMod); } catch (e) {
-    throw new Error(['EPERM', 'EACCES', 'EBUSY'].includes(e.code) ? 'Nem tudtam írni a World of Tanks mappájába. Lépj ki a játékból, aztán próbáld újra.' : e.message);
-  }
+// A 2.6.0 modjának eltávolítása. Ha a játék épp fut és fogja a fájlt, később újra megpróbálja.
+async function cleanWot() {
+  const note = path.join(app.getPath('userData'), 'wot-mappa.txt');
+  let saved = null, found = false;
+  try { saved = fs.readFileSync(note, 'utf8').trim(); } catch { /* nem volt kézzel megadva */ }
+  try {
+    for (const f of games.wotFolders(await games.steamPath(), saved)) found = games.removeWotMod(f) || found;
+    fs.rmSync(note, { force: true });
+  } catch (e) { console.error('WoT mod:', e.message); setTimeout(cleanWot, 60000); }
+  if (found) send('game', { game: 'wot', note: 'A World of Tanks modot kivettem a játékból.' });
 }
 handle('game-setup', async ({ game, on }) => {
-  if (game === 'wot') return setupWot(!!on);
   if (game === 'cs2') games.setCs2(games.cs2Folder(await games.steamPath()), games.readToken(path.join(app.getPath('userData'), 'cs2-kulcs.txt')), !!on);
   else if (game === 'wrc') games.setWrc(app.getPath('documents'), !!on);
-  return undefined;
 });
 handle('type', (text) => { if (safe) throw new Error('Védett játék fut, ezért most nem írok be szöveget.'); if (!win32) throw new Error('Szöveget csak Windowson tud beírni.'); return win32.typeText(String(text).slice(0, 5000)); });
 handle('pick-file', async () => (await dialog.showOpenDialog(win, { title: 'Mit indítson a billentyű?', properties: ['openFile', 'dontAddToRecent'], buttonLabel: 'Kiválasztás' })).filePaths[0] ?? null);

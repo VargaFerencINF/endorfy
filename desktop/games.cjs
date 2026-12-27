@@ -1,6 +1,6 @@
 // Játékok hivatalos adatkapcsolata. A játék magától küld adatot erre a gépre; a játékhoz semmi nem nyúl hozzá.
-//   Counter-Strike 2: Game State Integration (HTTP), EA SPORTS WRC: beépített UDP-telemetria,
-//   World of Tanks: saját kis mod (wot-mod/mod_kopogo.py), amely csak a saját tank állapotát küldi el.
+//   Counter-Strike 2: Game State Integration (HTTP), EA SPORTS WRC: beépített UDP-telemetria.
+//   A World of Tanksba semmi nem kerül: ott a játék hangja vezérli a fényeket.
 const http = require('node:http');
 const dgram = require('node:dgram');
 const fs = require('node:fs');
@@ -8,7 +8,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFile } = require('node:child_process');
 
-const CS2_PORT = 38271, WRC_PORT = 38272, WOT_PORT = 38273, STRUCTURE = 'kopogo';
+const CS2_PORT = 38271, WRC_PORT = 38272, STRUCTURE = 'kopogo';
 // Csupa 4 bájtos tört, a végén három 1 bájtos szám: 31 bájt
 const WRC_FLOATS = ['shiftlights_fraction', 'vehicle_engine_rpm_current', 'vehicle_engine_rpm_max', 'vehicle_speed', 'vehicle_throttle', 'vehicle_brake', 'vehicle_handbrake'];
 const WRC_BYTES = ['vehicle_gear_index', 'vehicle_gear_index_neutral', 'vehicle_gear_index_reverse'];
@@ -39,12 +39,7 @@ function listenCs2(token, send, failed) {
   server.listen(CS2_PORT, '127.0.0.1');
   return () => { server.close(); server.closeAllConnections(); };
 }
-function readWot(b) {
-  if (b.length > 4096) return null;
-  try { const d = JSON.parse(b.toString('utf8')); return d && (d.state === 'battle' || d.state === 'hangar') ? d : null; } catch { return null; }
-}
 const listenWrc = (send, failed) => listenUdp('wrc', WRC_PORT, readWrc, send, failed);
-const listenWot = (send, failed) => listenUdp('wot', WOT_PORT, readWot, send, failed);
 function listenUdp(game, port, read, send, failed) {
   const socket = dgram.createSocket('udp4');
   let last = 0;
@@ -115,19 +110,14 @@ function wotFolders(steam, saved, programData = process.env.ProgramData) {
   const seen = new Set();
   return list.filter((f) => f && !seen.has(path.resolve(f).toLowerCase()) && seen.add(path.resolve(f).toLowerCase()) && isWot(f));
 }
-// A mod mindig az aktuális játékverzió mappájába kerül; a régiekből eltűnik. Igaz, ha változott valami.
-const WOT_MOD = 'kopogo.lights_1.0.0.wotmod';
-function setWot(folder, on, mod) {
-  const mods = path.join(folder, 'mods'), current = fs.readFileSync(path.join(folder, 'paths.xml'), 'utf8').match(/\.\/mods\/([\d.]+)/)[1];
-  let changed = false;
+// A 2.6.0 még tett egy saját modot a játékba. Ez kiveszi; más modhoz nem nyúl. Igaz, ha talált ilyet.
+function removeWotMod(folder) {
+  const mods = path.join(folder, 'mods');
+  let found = false;
   for (const v of fs.existsSync(mods) ? fs.readdirSync(mods).filter((n) => /^[\d.]+$/.test(n)) : []) for (const f of fs.readdirSync(path.join(mods, v))) {
-    if (/^kopogo\.lights_.*\.wotmod$/.test(f) && !(on && v === current && f === WOT_MOD)) { fs.rmSync(path.join(mods, v, f)); changed = true; }
+    if (/^kopogo\.lights_.*\.wotmod$/.test(f)) { fs.rmSync(path.join(mods, v, f)); found = true; }
   }
-  if (!on) return changed;
-  const target = path.join(mods, current, WOT_MOD), data = fs.readFileSync(mod);
-  if (fs.existsSync(target) && fs.readFileSync(target).equals(data)) return changed;
-  fs.mkdirSync(path.dirname(target), { recursive: true }); fs.writeFileSync(target, data);
-  return true;
+  return found;
 }
 function readToken(file) {
   try { const t = fs.readFileSync(file, 'utf8').trim(); if (/^[0-9a-f]{32}$/.test(t)) return t; } catch { /* első használat */ }
@@ -140,4 +130,4 @@ const GAMES = ['cs2.exe', 'wrc.exe', 'worldoftanks.exe', 'valorant-win64-shippin
 const GUARDS = /^(easyanticheat.*|eaanticheat.*|beservice.*)\.exe$/;
 const protectedGame = (names, extra = []) => { const list = names.map((n) => n.toLowerCase()); return list.find((n) => GAMES.includes(n) || extra.includes(n)) ?? list.find((n) => GUARDS.test(n)) ?? null; };
 
-module.exports = { CS2_PORT, WRC_PORT, WRC_FLOATS, WRC_BYTES, readWrc, listenCs2, listenWrc, listenWot, WOT_PORT, WOT_MOD, readWot, isWot, wotFolders, setWot, steamPath, cs2Folder, setCs2, setWrc, readToken, protectedGame };
+module.exports = { CS2_PORT, WRC_PORT, WRC_FLOATS, WRC_BYTES, readWrc, listenCs2, listenWrc, wotFolders, removeWotMod, steamPath, cs2Folder, setCs2, setWrc, readToken, protectedGame };
