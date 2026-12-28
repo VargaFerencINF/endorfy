@@ -13,17 +13,19 @@ const FAIL = {
 const PAIR = { 258: 'Az eszköz nem válaszolt időben. Tedd újra párosítás módba.', 1223: 'A párosítás megszakadt.', 1244: 'Az eszköz elutasította a párosítást. Tedd újra párosítás módba, és próbáld még egyszer.', 21: FAIL.radio, 1167: 'Az eszköz nem érhető el. Tedd közelebb, és párosítás módba.' };
 
 // Az osztálykódból: mi ez az eszköz
+const PAD = /^(dualsense|dualshock|wireless controller|xbox|pro controller|8bitdo)/i; // ha a Windows nem adja meg a fajtáját
 function kindOf(cls) {
   const major = (cls >> 8) & 31, minor = (cls >> 2) & 63;
   if (major === 4) return [1, 2, 6].includes(minor) ? 'headset' : [5, 7, 8, 10].includes(minor) ? 'speaker' : 'audio';
+  if (major === 5 && [1, 2].includes(minor & 15)) return 'gamepad'; // botkormány vagy játékvezérlő
   return { 1: 'computer', 2: 'phone', 5: 'input' }[major] ?? 'other';
 }
 
 class Bluetooth {
   // unified: a Windows 11 egyetlen kimenetet ad a fejhallgatónak; a 10-es külön zenei és telefonos minőségűt.
   // store: ide jegyzi fel, melyik szolgáltatást kapcsolta ki átmenetileg, hogy leállás után is visszakapcsolhassa.
-  constructor(api, { sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now, unified = false, store = { kept: {}, read() { return this.kept; }, write(o) { this.kept = o; } }, onCode = () => {} } = {}) {
-    Object.assign(this, { api, now, unified, store, onCode, aborted: false, mono: new Set(), missed: new Map(), restoring: false }); let stop; const stopped = new Promise((r) => { stop = r; });
+  constructor(api, { sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now, unified = false, store = { kept: {}, read() { return this.kept; }, write(o) { this.kept = o; } }, onCode = () => {}, onStage = () => {} } = {}) {
+    Object.assign(this, { api, now, unified, store, onCode, onStage, aborted: false, skipped: false, cancelled: false, mono: new Set(), missed: new Map(), restoring: false }); let stop; const stopped = new Promise((r) => { stop = r; });
     this.abort = () => { this.aborted = true; stop(); }; this.sleep = (ms) => (this.aborted ? Promise.resolve() : Promise.race([sleep(ms), stopped]));
     this.lines = []; this.started = now(); this.chain = Promise.resolve(); }
   log(text) { this.lines.push(`${((this.now() - this.started) / 1000).toFixed(1).padStart(7)}  ${text}`); if (this.lines.length > 400) this.lines.shift(); }
@@ -40,7 +42,8 @@ class Bluetooth {
       const mine = ends.filter((e) => boxes.has(e.box)), on = Number(services), all = mine.filter((e) => !e.mic), away = this.store.read()[addr], // amit mi kapcsoltunk ki átmenetileg
         phone = all.length > 0 && all.every((e) => e.call) && !(on & 1) && !away?.includes(MUSIC), // csak telefonos hangot tudó fejhallgató
         out = all.filter((e) => !e.call || phone || (this.unified && all.length === 1)), live = out.find((e) => e.live);
-      return { addr, name: (name || '').trim() || addr.replace(/(..)(?=.)/g, '$1:').toUpperCase(), kind: kindOf(Number(cls)) === 'other' && (on & 3 || mine.length) ? 'audio' : kindOf(Number(cls)), connected: connected === '1', paired: paired === '1', known: known === '1', battery: connected === '1' && levels.length ? Math.max(...levels) : null,
+      const base = kindOf(Number(cls)), kind = ['other', 'input'].includes(base) && PAD.test(name ?? '') ? 'gamepad' : base === 'other' && (on & 3 || mine.length) ? 'audio' : base;
+      return { addr, hid: !!(on & 8), name: (name || '').trim() || addr.replace(/(..)(?=.)/g, '$1:').toUpperCase(), kind, connected: connected === '1', paired: paired === '1', known: known === '1', battery: connected === '1' && levels.length ? Math.max(...levels) : null,
         music: !!(on & 1), calls: !!(on & 2), ready: !!live, out: live?.id ?? '', main: out.some((e) => e.main), here: all.some((e) => e.main), made: out.length > 0, ends: mine };
     });
     return { devices, ends };
@@ -145,6 +148,40 @@ class Bluetooth {
     await this.until(addr, (x) => x.made, 15000); // a Windows ilyenkor telepíti a meghajtót
     try { return await this.#connect(addr, true); } catch (e) { return { ...(this.find(addr) ?? d), failed: e.message }; } // a párosítás ettől még sikerült
   }); }
+  /* ---------- Játékvezérlők ----------
+     A PS4-kontroller fordítva működik, mint a fejhallgató: mindig ő hívja a gépet, és csak az utolsó gazdagépét jegyzi meg.
+     Ezért ha a párosítás hibás (a kontroller kezdeményezte), vagy közben PS4-hez kapcsolódott, a gépről nem lehet visszahívni:
+     a régi bejegyzést törölni kell, és párosítás módban a gépnek kell őt hívnia. Ezt végzi el egy menetben. */
+  cancel() { this.cancelled = true; }
+  skip() { this.skipped = true; }
+  async #padUntil(test, ms) { const end = this.now() + ms; for (;;) { const got = test(); if (got || this.now() >= end || this.aborted || this.cancelled || this.skipped) return got || null; await this.sleep(400); } }
+  #stop() { if (this.cancelled || this.aborted) throw new BtError('cancel', 'Megszakítva.'); }
+  // addr nélkül az első párosítás módban lévő kontrollert veszi fel. lastAdapter: melyik adapterrel párosították utoljára
+  pad(addr, lastAdapter) { return this.one(async () => {
+    this.cancelled = this.skipped = false; this.need();
+    const mine = this.adapter().address, live = (a) => { const x = this.find(a); return x?.paired && x.connected && x.hid ? x : null; }; let d = addr ? this.find(addr) : null;
+    this.log(`Kontroller: ${d ? `${d.name}, párosítva: ${d.paired}, bevitel: ${d.hid}, kapcsolat: ${d.connected}` : 'új'}`);
+    if (d?.paired && !(lastAdapter && lastAdapter !== mine)) {
+      if (d.connected) { this.log(`Beragadt kapcsolat bontása: ${this.api.drop(addr) >>> 0}`); await this.sleep(1500); } // a Windows a kikapcsoltat is élőnek hiheti
+      if (!this.find(addr)?.hid) this.log(`Bevitel szolgáltatás bekapcsolása: ${this.api.service(addr, INPUT, 1) >>> 0}`);
+      this.onStage('ps'); const back = await this.#padUntil(() => live(addr), 15000); this.#stop();
+      if (back) { this.log('Magától visszajött'); return { ...back, adapter: mine }; }
+    }
+    this.skipped = false;
+    if (d) { const code = this.api.remove(addr) >>> 0; this.log(`Hibás párosítás törlése: ${code}`); await this.sleep(800); }
+    for (let round = 0; round < 3; round++) {
+      this.onStage('share'); let found = null;
+      for (const end = this.now() + 90000; !found && this.now() < end; await this.sleep(300)) { this.#stop(); found = this.list(3).devices.find((x) => !x.paired && x.kind === 'gamepad' && (!addr || x.addr === addr)); }
+      if (!found) throw new BtError('silent', 'Nem találtam párosítás módban lévő kontrollert. Tartsd nyomva egyszerre a Share és a PS gombot, amíg a fénysávja gyorsan, duplán nem villog. Ha a közelben van a PS4, áramtalanítsd, mert magához kapcsolhatja.');
+      this.onStage('pair'); this.log(`Megvan: ${found.name}`);
+      const code = await this.#pairOnce(found.addr); this.log(`Párosítás a gépről: ${code}`); this.#stop();
+      const on = [0, 259].includes(code) ? this.api.service(found.addr, INPUT, 1) >>> 0 : -1; this.log(`Bevitel szolgáltatás: ${on}`);
+      if (on !== -1) { d = await this.#padUntil(() => live(found.addr), 20000); this.#stop(); if (d) { this.log('Kész'); return { ...d, adapter: mine }; } }
+      this.api.remove(found.addr); await this.sleep(1000); addr = found.addr; // félkész bejegyzés nem maradhat, mert az okozza a hibát
+    }
+    throw new BtError('pair', 'A kontroller háromszor sem épített fel kapcsolatot. Kapcsold ki (a PS gomb 10 másodperces nyomva tartásával), vidd közelebb, és próbáld újra. Ha így sem megy, a gép Bluetooth-adaptere nem bírja jól a kontrollert: egy külön USB-s adapter szokott segíteni.');
+  }); }
+  off(addr) { return this.one(async () => { this.need(); const code = this.api.drop(addr) >>> 0; this.log(`Kikapcsolás: ${code}`); if (code && code !== 1167) throw new BtError('off', `Nem sikerült kikapcsolni (${code}). Tartsd nyomva a PS gombot 10 másodpercig.`); await this.until(addr, (x) => !x.connected, 5000); return true; }); }
   forget(addr) { return this.one(async () => { const code = this.api.remove(addr) >>> 0, kept = this.store.read(); if (!code || code === 1168) { delete kept[addr]; this.store.write(kept); } this.log(`Elfelejtés: ${code}`); if (code && code !== 1168) throw new BtError('remove', `Nem sikerült eltávolítani (${code}).`); return true; }); }
   // Csak zene: kihangosító nélkül a Windows nem tud a rossz minőségű „telefonos” hangra váltani
   calls(addr, on) { return this.one(async () => { this.need(); const code = this.api.service(addr, CALL, on ? 1 : 0) >>> 0; this.log(`Mikrofon ${on ? 'be' : 'ki'}: ${code}`); if (!ALREADY.includes(code) && code !== 1060 && code !== 87) throw new BtError('service', `Nem sikerült átállítani (${code}).`); { const kept = this.store.read(); if (kept[addr]) { kept[addr] = kept[addr].filter((s) => s !== CALL); if (!kept[addr].length) delete kept[addr]; this.store.write(kept); } } // a mostani választás számít, nem a régi feljegyzés

@@ -80,3 +80,7 @@ A `desktop/bt.c` a Windows dokumentált hívásait használja (keresés, páros�
 # Ki írja az egér fényét?
 
 A `8071` 5-ös funkciója csak azt mondja meg, hogy *valamilyen* program vezérel-e (3), azt nem, hogy melyik. A Logitech LampArray szolgáltatása (`logi_lamparray_service.exe`, a Windows Update telepíti) ugyanígy szoftveres módban küldi a Windows Dinamikus megvilágítását, ezért a lekérdezésből nem látszik. Az egér válaszait viszont minden megnyitott program megkapja: ha olyan fényküldést nyugtáz, amelyet nem mi küldtünk, akkor más is írja. Ilyenkor a saját szín azonnal újra kimegy. A `8071` 0-s eseménye pihenéskor (0) és ébredéskor (nem 0) sorozatban érkezik, erre csak egyszer kell visszavenni a vezérlést.
+
+# PS4-kontroller Bluetoothon
+
+A kontroller hívja a gépet a PS gombra, a gép nem tudja őt hívni, és csak az utolsó gazdagépét jegyzi meg. Kétféleképp kerülhet a Windowsba: ha párosítás módban (Share + PS) a gép hívja, a párosítás tartós; ha a kontroller kezdeményezi, és a felhasználó az „Eszköz hozzáadása” értesítést fogadja el, a bejegyzés hibás, és később nem csatlakozik (forrás: DS4Windows dokumentáció, „Bluetooth connection issues”). A `pad` művelet ezért: beragadt kapcsolat bontása (`IOCTL_BTH_DISCONNECT_DEVICE`), várakozás a PS gombra, és ha nem jön vissza, a régi bejegyzés törlése, keresés, párosítás a gép felől, majd a HID szolgáltatás bekapcsolása. Félkész bejegyzést nem hagy hátra.

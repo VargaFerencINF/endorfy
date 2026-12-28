@@ -12,6 +12,9 @@
 #include <ks.h>
 #include <ksmedia.h>
 #include <cfgmgr32.h>
+#ifndef FILE_DEVICE_BLUETOOTH
+#define FILE_DEVICE_BLUETOOTH 0x41
+#endif
 #include <bluetoothapis.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -145,6 +148,13 @@ static napi_value bt_service(napi_env env, napi_callback_info info) {
   HANDLE h = radio(); BLUETOOTH_DEVICE_INFO d; DWORD code = ERROR_NOT_READY;
   if (h && which < 4) { code = ERROR_NOT_FOUND; if (device(h, address, &d)) { GUID g = kServices[which]; code = BluetoothSetServiceState(h, &d, &g, on ? 1 : 0); } }
   if (h) CloseHandle(h);
+  return number(env, code);
+}
+// Azonnal bontja a kapcsolatot (a kontroller ettől ki is kapcsol). A párosítás megmarad.
+static napi_value bt_drop(napi_env env, napi_callback_info info) {
+  wchar_t address[32]; args(env, info, address, 32, NULL, NULL);
+  HANDLE h = radio(); ULONGLONG a = _wcstoui64(address, NULL, 16); DWORD n = 0, code = ERROR_NOT_READY;
+  if (h) { code = DeviceIoControl(h, CTL_CODE(FILE_DEVICE_BLUETOOTH, 3, METHOD_BUFFERED, FILE_ANY_ACCESS), &a, sizeof a, NULL, 0, &n, NULL) ? 0 : GetLastError(); CloseHandle(h); } // IOCTL_BTH_DISCONNECT_DEVICE
   return number(env, code);
 }
 static napi_value bt_remove(napi_env env, napi_callback_info info) {
@@ -306,7 +316,7 @@ __declspec(dllexport) napi_value napi_register_module_v1(napi_env env, napi_valu
   HMODULE host = GetModuleHandleW(NULL);
   LOAD(get_cb_info, "napi_get_cb_info"); LOAD(get_uint32, "napi_get_value_uint32"); LOAD(get_string, "napi_get_value_string_utf16");
   LOAD(make_uint32, "napi_create_uint32"); LOAD(make_string, "napi_create_string_utf16"); LOAD(make_function, "napi_create_function"); LOAD(set_named, "napi_set_named_property");
-  const struct { const char *name; napi_callback fn; } list[] = { { "radio", bt_radio }, { "devices", bt_devices }, { "pair", bt_pair }, { "pairState", bt_pair_state }, { "service", bt_service }, { "remove", bt_remove }, { "nodes", bt_nodes }, { "endpoints", bt_endpoints }, { "link", bt_link }, { "setDefault", bt_default }, { "winService", bt_winservice }, { "power", bt_power } };
+  const struct { const char *name; napi_callback fn; } list[] = { { "radio", bt_radio }, { "devices", bt_devices }, { "pair", bt_pair }, { "pairState", bt_pair_state }, { "service", bt_service }, { "remove", bt_remove }, { "drop", bt_drop }, { "nodes", bt_nodes }, { "endpoints", bt_endpoints }, { "link", bt_link }, { "setDefault", bt_default }, { "winService", bt_winservice }, { "power", bt_power } };
   for (size_t i = 0; i < sizeof list / sizeof *list; i++) { napi_value f = NULL; if (make_function(env, list[i].name, (size_t)-1, list[i].fn, NULL, &f) == 0) set_named(env, exports, list[i].name, f); }
   return exports;
 }

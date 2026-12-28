@@ -82,3 +82,24 @@ test('Bluetooth: a sikertelen leválasztást megmondja, és a hangot visszateszi
   const [b, f] = make(); await b.connect(A); f.holds = true; await assert.rejects(b.disconnect(A, 'hangszoro'), /nem sikerült leválasztani/); assert.equal(f.def, `zene-${A}`);
   f.holds = false; const n = f.log.length, run = b.repair(A).catch((e) => e); await Promise.resolve(); b.abort(); await run; assert.ok(!f.log.slice(n).some((l) => /^service . 0/.test(l)));
 });
+/* ---------- PS4-kontroller ---------- */
+const P = 'a1b2c3d4e5f6', padMake = (o, more = {}) => { const f = new FakeBt(), stages = []; f.add(P, { name: 'Wireless Controller', cls: 0x2508, services: 8, host: 'pc', live: false, battery: null, ...o }); const b = new lib.Bluetooth(f, { sleep: f.sleep, now: f.now, onStage: (s) => { stages.push(s); more[s]?.(f, b); } }); return [b, f, stages]; };
+test('PS4-kontroller: felismeri, és ha ép a párosítás, elég a PS gomb', async () => {
+  const [b, f, stages] = padMake({}, { ps: (x) => x.press(P) }); assert.equal(b.find(P).kind, 'gamepad'); assert.ok((await b.pad(P, '001122334455')).connected); assert.deepEqual(stages, ['ps']); assert.ok(!f.log.some((l) => l.startsWith('remove')));
+});
+test('PS4-kontroller: hibás bejegyzést törli, a gépről párosítja újra, és utána a PS gomb magától visszahozza', async () => {
+  for (const bad of [{ paired: false, known: true, services: 0 }, { host: 'ps4' }]) {
+    const [b, f] = padMake(bad, { ps: (x) => x.press(P), share: (x) => x.share(P) }); const d = await b.pad(P); assert.ok(d.connected && d.paired && d.hid); assert.ok(f.log.includes(`remove ${P}`));
+    await b.off(P); assert.equal(b.find(P).connected, false); assert.equal(b.find(P).paired, true, 'kikapcsoláskor a párosítás megmarad'); f.press(P); assert.equal(b.find(P).connected, true);
+  }
+});
+test('PS4-kontroller: a beragadt kapcsolatot bontja; másik adapternél nem vár fölöslegesen; hiányzó bevitelt bekapcsol', async () => {
+  let [b, f, stages] = padMake({ live: true }, { ps: (x) => x.press(P) }); await b.pad(P); assert.equal(f.log[0], `drop ${P}`);
+  [b, f, stages] = padMake({}, { share: (x) => x.share(P) }); assert.ok((await b.pad(P, 'ffffffffffff')).connected); assert.deepEqual(stages, ['share', 'pair']);
+  [b, f, stages] = padMake({ services: 0 }, { ps: (x) => x.press(P) }); assert.ok((await b.pad(P)).hid); assert.deepEqual(stages, ['ps']);
+});
+test('PS4-kontroller: új felvétele, sikertelen első párosítás, megszakítás és időtúllépés', async () => {
+  let [b, f, stages] = padMake({ paired: false, services: 0, host: 'ps4' }, { share: (x) => x.share(P) }); f.refuse = [1244]; const d = await b.pad(''); assert.equal(d.addr, P); assert.deepEqual(stages, ['share', 'pair', 'share', 'pair']);
+  [b] = padMake({ host: 'ps4' }, { share: (_, x) => x.cancel() }); await assert.rejects(b.pad(P), /Megszakítva/);
+  [b] = padMake({ host: 'ps4' }); await assert.rejects(b.pad(P), /Share és a PS gombot/); [b, f, stages] = padMake({ host: 'ps4' }, { ps: (_, x) => x.skip(), share: (x) => x.share(P) }); assert.ok((await b.pad(P)).connected);
+});

@@ -1,5 +1,12 @@
 # Változások
 
+## 3.5.0 (2026-12-28)
+
+- **PS4-kontroller**: a Bluetooth oldalon egy gombbal hozzáadható, és ha nem csatlakozik, a „Javítás” egy menetben rendbe teszi. Nem kell kézzel elfelejteni és újra keresni.
+- Megmutatja, ha a kontroller hibásan van párosítva, vagy másik Bluetooth-adapterhez tartozik.
+- „Kikapcsolás” gomb a kontrollerhez: a beragadt kapcsolatot is bontja, a párosítás megmarad.
+- Jelzi a képernyőn, ha egy kontroller csatlakozik vagy kikapcsol. PS5- és Xbox-kontrollereket is felismer.
+
 ## 3.4.0 (2026-12-28)
 
 - **Egér fénye**: leválasztáskor és kilépéskor nem ragad be az utolsó szín, a beépített effekt pihenéskor és ébredéskor nem indul újra.

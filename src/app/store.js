@@ -64,6 +64,7 @@ const cleanSmart = (o) => Object.fromEntries(Object.entries(o ?? {}).filter(([i]
 function cleanExtras(raw) {
   const a = raw?.auto ?? {}, n = a.night ?? {}, s = raw?.sound ?? {}, t = raw?.stats ?? {};
   return {
+    pads: Object.fromEntries(Object.entries(raw?.pads ?? {}).filter(([k, v]) => /^[0-9a-f]{12}$/i.test(k) && v && typeof v === 'object').slice(0, 20).map(([k, v]) => [k, { name: str(v.name, 'Kontroller', 120), adapter: str(v.adapter, '', 20) }])),
     auto: { rules: (Array.isArray(a.rules) ? a.rules : []).filter((r) => typeof r?.app === 'string' && typeof r?.profile === 'string'), upload: a.upload === true, sleep: num(a.sleep, 0, 120, 0), night: { on: n.on === true, from: time(n.from, '22:00'), to: time(n.to, '07:00'), level: num(n.level, 5, 100, 30) } },
     sound: { on: s.on === true, style: Object.hasOwn(SOUND_STYLES, s.style) ? s.style : 'thock', volume: num(s.volume, 5, 100, 50), release: s.release !== false },
     stats: { on: t.on === true, total: num(t.total, 0, Infinity, 0), keys: counts(t.keys), days: counts(t.days) },
