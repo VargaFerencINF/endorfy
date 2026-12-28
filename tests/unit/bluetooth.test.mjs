@@ -66,6 +66,19 @@ test('Bluetooth: háttérben csak kér, a szolgáltatásokhoz nem nyúl', async 
 test('Bluetooth: leválasztáskor a máshol szóló hang a helyén marad', async () => { const [b, f] = make(); await b.connect(A); f.def = 'hdmi'; await b.disconnect(A, 'hangszoro'); assert.equal(f.def, 'hdmi'); });
 test('Bluetooth: a párosítás sikere és a csatlakozás hibája külön látszik, a kódot kiírja, az „már úgy van” nem hiba', async () => {
   const [b] = make({}, { paired: false, pairable: true, range: false }); const d = await b.pair(A); assert.ok(d.paired && /nem válaszol/.test(d.failed));
-  const codes = [], [k, g] = make({}, { paired: false, pairable: true, cls: 0x540 }, { onCode: (c) => codes.push(c) }); g.key = 42; await k.pair(A); g.key = 123456; assert.deepEqual(codes, ['0042']);
+  const codes = [], [k, g] = make({}, { paired: false, pairable: true, cls: 0x540 }, { onCode: (c) => codes.push(c) }); g.key = 42; g.digits = 4; await k.pair(A); await k.forget(A); g.add(A, { paired: false, pairable: true, cls: 0x540 }); g.key = 1234; g.digits = 6; await k.pair(A); assert.deepEqual(codes, ['0042', '001234']);
   const [s, h] = make(); h.strict = true; assert.equal((await s.calls(A, true)).calls, true);
+});
+test('Bluetooth, Windows 10: a csak telefonos fejhallgató is használható, a szolgáltatásait nem kapcsolgatja', async () => {
+  const [b, f] = make({ split: true }, { services: 2, phone: true }); const d = await b.connect(A); assert.ok(d.ready && d.main); assert.equal(f.def, `hf-${A}`); assert.ok(!f.log.some((l) => / 0$/.test(l) && l.startsWith('service'))); assert.ok((await b.diagnose(A)).every((x) => x.fix !== 'repair'));
+});
+test('Bluetooth: a „Csak zene” választást régi feljegyzés nem írja felül; elfelejtéskor a feljegyzés is törlődik', async () => {
+  const [b, f] = make({}, { stuck: true }); f.fails = 99; await assert.rejects(b.repair(A)); f.fails = 0; await b.calls(A, false); await b.restore(); assert.equal(f.devs.get(A).services, 1); f.fails = 99; await assert.rejects(b.repair(A)); await b.forget(A); assert.deepEqual(b.store.read(), {});
+});
+test('Bluetooth: üres eszközlistánál a feljegyzés megmarad, és az adapter megjelenésekor pótolja', async () => {
+  const [b, f] = make({}, { services: 0 }); b.store.write({ [A]: [0, 1] }); const d = f.devs.get(A); f.devs.delete(A); assert.equal(await b.restore(), false); assert.deepEqual(b.store.read(), { [A]: [0, 1] }); f.devs.set(A, d); b.snapshot(); await b.chain; assert.equal(d.services, 3); assert.deepEqual(b.store.read(), {});
+});
+test('Bluetooth: a sikertelen leválasztást megmondja, és a hangot visszateszi; kilépés után nem kapcsol ki semmit', async () => {
+  const [b, f] = make(); await b.connect(A); f.holds = true; await assert.rejects(b.disconnect(A, 'hangszoro'), /nem sikerült leválasztani/); assert.equal(f.def, `zene-${A}`);
+  f.holds = false; const n = f.log.length, run = b.repair(A).catch((e) => e); await Promise.resolve(); b.abort(); await run; assert.ok(!f.log.slice(n).some((l) => /^service . 0/.test(l)));
 });

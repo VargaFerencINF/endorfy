@@ -14,7 +14,7 @@ function snake(rnd) {
   place();
   const game = {
     score: 0, over: false, text: 'Irányítás: nyilak vagy WASD. A pályáról kiérve a túloldalon folytatod.',
-    press(id) { const d = dirs[id], last = turns.at(-1) ?? dir; if (d && turns.length < 3 && (d[0] !== -last[0] || d[1] !== -last[1])) turns.push(d); },
+    press(id) { const d = dirs[id], last = turns.at(-1) ?? dir; if (d && turns.length < 3 && (d[0] !== -last[0] || d[1] !== -last[1]) && (d[0] !== last[0] || d[1] !== last[1])) turns.push(d); },
     colors(now) {
       if (!next) next = now + 700;
       while (!game.over && now >= next) {
@@ -48,7 +48,7 @@ function catchIt(rnd) {
       if (!game.over && target !== null && now - born > life) { const old = target; target = null; miss(old, now); }
       if (!game.over && target === null && now - (flash?.now ?? 0) > 180) { target = pick(CELLS.filter((c) => c !== flash?.id), rnd); born = now; }
       const m = fill([5, 4, 12]);
-      if (target !== null) { const left = Math.max(0, 1 - (now - born) / life); m.set(target, [255 * (1 - left) + 40, 210 * left + 30, 255 * left]); }
+      if (target !== null) { const left = Math.max(0, 1 - (now - born) / life); m.set(target, [Math.min(255, 255 * (1 - left) + 40), 210 * left + 30, 255 * left]); }
       if (flash && now - flash.now < 180) m.set(flash.id, flash.c);
       for (let i = 0; i < 3; i++) m.set(1 + i, i < lives ? [255, 30, 60] : [15, 10, 15]);
       return m;

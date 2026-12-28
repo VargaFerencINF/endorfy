@@ -97,7 +97,7 @@ static napi_value bt_devices(napi_env env, napi_callback_info info) {
 
 /* ---------- Párosítás a Windows ablakai nélkül ----------
    Külön szálon fut, mert a billentyűzeteknél közben ki kell írni a beírandó kódot. */
-static volatile LONG pair_busy, pair_code, pair_key = -1; // pair_key: a beírandó kód, -1: nincs
+static volatile LONG pair_busy, pair_code, pair_key = -1, pair_digits = 6; // pair_key: a beírandó kód, -1: nincs
 static wchar_t pair_address[32];
 static BOOL CALLBACK answer(LPVOID unused, PBLUETOOTH_AUTHENTICATION_CALLBACK_PARAMS p) {
   (void)unused;
@@ -106,10 +106,10 @@ static BOOL CALLBACK answer(LPVOID unused, PBLUETOOTH_AUTHENTICATION_CALLBACK_PA
   bool keyboard = ((p->deviceInfo.ulClassofDevice >> 8) & 31) == 5 && (p->deviceInfo.ulClassofDevice & 0x40);
   if (p->authenticationMethod == BLUETOOTH_AUTHENTICATION_METHOD_LEGACY) {
     unsigned pin = 0; char digits[8]; // billentyűzeten be kell írni, minden másnál a szokásos 0000
-    if (keyboard) { LARGE_INTEGER c; QueryPerformanceCounter(&c); pin = 1000 + (unsigned)((c.QuadPart ^ GetTickCount64()) % 9000); InterlockedExchange(&pair_key, (LONG)pin); }
+    if (keyboard) { LARGE_INTEGER c; QueryPerformanceCounter(&c); pin = 1000 + (unsigned)((c.QuadPart ^ GetTickCount64()) % 9000); InterlockedExchange(&pair_digits, 4); InterlockedExchange(&pair_key, (LONG)pin); }
     snprintf(digits, sizeof digits, "%04u", pin); CopyMemory(r.pinInfo.pin, digits, 4); r.pinInfo.pinLength = 4;
   } else if (p->authenticationMethod == BLUETOOTH_AUTHENTICATION_METHOD_NUMERIC_COMPARISON) r.numericCompInfo.NumericValue = p->Numeric_Value;
-  else { r.passkeyInfo.passkey = p->Passkey; if (p->authenticationMethod == BLUETOOTH_AUTHENTICATION_METHOD_PASSKEY_NOTIFICATION) InterlockedExchange(&pair_key, (LONG)p->Passkey); }
+  else { r.passkeyInfo.passkey = p->Passkey; if (p->authenticationMethod == BLUETOOTH_AUTHENTICATION_METHOD_PASSKEY_NOTIFICATION) { InterlockedExchange(&pair_digits, 6); InterlockedExchange(&pair_key, (LONG)p->Passkey); } }
   BluetoothSendAuthenticationResponseEx(NULL, &r);
   return TRUE;
 }
@@ -138,8 +138,8 @@ static napi_value bt_pair(napi_env env, napi_callback_info info) {
   CloseHandle(t);
   return number(env, 0);
 }
-// Fut-e még, az eredmény kódja, és a beírandó kód
-static napi_value bt_pair_state(napi_env env, napi_callback_info info) { (void)info; reset(); put(L"%ld\t%lu\t%ld", pair_busy, (unsigned long)pair_code, pair_key); return result(env); }
+// Fut-e még, az eredmény kódja, a beírandó kód és a hossza
+static napi_value bt_pair_state(napi_env env, napi_callback_info info) { (void)info; reset(); put(L"%ld\t%lu\t%ld\t%ld", pair_busy, (unsigned long)pair_code, pair_key, pair_digits); return result(env); }
 static napi_value bt_service(napi_env env, napi_callback_info info) {
   wchar_t address[32]; uint32_t which = 0, on = 0; args(env, info, address, 32, &which, &on);
   HANDLE h = radio(); BLUETOOTH_DEVICE_INFO d; DWORD code = ERROR_NOT_READY;
@@ -161,10 +161,11 @@ static napi_value bt_nodes(napi_env env, napi_callback_info info) {
     ULONG size = 0; if (CM_Get_Device_ID_List_SizeW(&size, roots[r], CM_GETIDLIST_FILTER_ENUMERATOR) != CR_SUCCESS || size < 2) continue;
     wchar_t *list = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, (size + 1) * sizeof(wchar_t)); if (!list) continue;
     if (CM_Get_Device_ID_ListW(roots[r], list, size, CM_GETIDLIST_FILTER_ENUMERATOR) == CR_SUCCESS) for (wchar_t *id = list; *id; id += lstrlenW(id) + 1) {
-      DEVINST node; if (CM_Locate_DevNodeW(&node, id, CM_LOCATE_DEVNODE_PHANTOM) != CR_SUCCESS) continue;
+      DEVINST node; bool here = CM_Locate_DevNodeW(&node, id, CM_LOCATE_DEVNODE_NORMAL) == CR_SUCCESS; // egy régi párosítás bejegyzése elavult töltöttséget mutatna
+      if (!here && CM_Locate_DevNodeW(&node, id, CM_LOCATE_DEVNODE_PHANTOM) != CR_SUCCESS) continue;
       GUID c; BYTE level = 0; DEVPROPTYPE type = 0; ULONG n = sizeof c; wchar_t guid[64] = L""; int battery = -1;
       if (CM_Get_DevNode_PropertyW(node, &kNodeContainer, &type, (PBYTE)&c, &n, 0) == CR_SUCCESS) StringFromGUID2(&c, guid, 64);
-      n = 1; if (CM_Get_DevNode_PropertyW(node, &kBattery, &type, &level, &n, 0) == CR_SUCCESS && level <= 100) battery = level;
+      n = 1; if (here && CM_Get_DevNode_PropertyW(node, &kBattery, &type, &level, &n, 0) == CR_SUCCESS && level <= 100) battery = level;
       put(L"%ls\t%ls\t%d\n", id, guid, battery);
     }
     HeapFree(GetProcessHeap(), 0, list);

@@ -147,7 +147,7 @@ const mic = (w) => page.evaluate((x) => desktop.mic(x), w); if (await mic(0) !==
 
 // Fényvetélytársak: a lekérdezés működik, a Windows-beállítás ki- és visszakapcsol
 const lamp = () => execFileSync('reg', ['query', 'HKCU\\Software\\Microsoft\\Lighting', '/v', 'AmbientLightingEnabled'], { encoding: 'utf8' }), rivals = await page.evaluate(() => desktop.lightRivals());
-assert.deepEqual(rivals, { names: [], lamp: false, dynamic: false }); await page.evaluate(() => desktop.lightRivalFix('windows')); assert.match(lamp(), /0x0/); await page.evaluate(() => desktop.lightRivalFix('undo')); assert.match(lamp(), /0x1/); console.log('ok: a Dinamikus megvilágítás átkapcsolható');
+assert.deepEqual(rivals, { names: [], lamp: false, dynamic: false }); execFileSync('reg', ['add', 'HKCU\\Software\\Microsoft\\Lighting', '/v', 'AmbientLightingEnabled', '/t', 'REG_DWORD', '/d', '1', '/f']); await page.evaluate(() => desktop.lightRivalFix('windows')); assert.match(lamp(), /0x0/); await page.evaluate(() => desktop.lightRivalFix('undo')); assert.match(lamp(), /0x1/); console.log('ok: a Dinamikus megvilágítás átkapcsolható');
 
 // A G HUB futását észreveszi
 assert.equal(await page.evaluate(() => desktop.hubRunning()), false);

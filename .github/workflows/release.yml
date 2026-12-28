@@ -10,7 +10,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: kiadas
+  # Más ágra feltöltött munka nem szoríthat ki egy várakozó kiadást
+  group: ${{ (github.ref_type == 'tag' || github.ref_name == github.event.repository.default_branch) && 'kiadas' || format('kiadas-{0}', github.ref) }}
   cancel-in-progress: false
 jobs:
   check:

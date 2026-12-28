@@ -27,13 +27,15 @@ export function slotKeys(n, signal) {
   return `${['', 'Control+', 'Control+Alt+'][Math.floor(n / 12)]}F${13 + (n % 12)}`;
 }
 // Minden okos billentyű minden profilban ugyanazt a jelzőkódot kapja, így profilváltáskor nem kell újra feltölteni.
-export function assignSlots(profiles, old, signal, extra = []) {
+// fit: ha nem fér el mind, amennyi elfér, azt akkor is kiosztja
+export function assignSlots(profiles, old, signal, extra = [], fit = false) {
   const used = new Set([...extra, ...profiles.flatMap((p) => Object.entries(p.keymap).filter(([, a]) => a.type === 'smart').map(([id]) => id))]);
   const slots = {}, taken = new Set(), max = SLOT_COUNT[signal];
   for (const id of used) if (Number.isInteger(old[id]) && old[id] < max && !taken.has(old[id])) { slots[id] = old[id]; taken.add(old[id]); }
   for (const id of used) {
     if (slots[id] !== undefined) continue;
     let n = 0; while (taken.has(n)) n++;
+    if (n >= max && fit) continue;
     if (n >= max) throw new Error(`Legfeljebb ${max} okos billentyűd lehet.`);
     slots[id] = n; taken.add(n);
   }
@@ -119,7 +121,7 @@ export function createExtras(app) {
       default:
     }
   }
-  function applyMood(mood) { stopScene(); const p = app.profile(); Object.assign(p.live, structuredClone(mood)); p.light = 'live'; app.stopSource(); persist(); render(); }
+  function applyMood(mood) { stopScene(); const p = app.profile(); Object.assign(p.live, structuredClone(mood)); p.light = 'live'; app.settleSource(); persist(); render(); }
   function surprise() {
     const ids = Object.keys(LIVE_EFFECTS).filter((id) => !LIVE_EFFECTS[id].needs && !LIVE_EFFECTS[id].scene && !['code', 'text'].includes(id));
     const hue = Math.random(), pal = Array.from({ length: 2 + Math.floor(Math.random() * 3) }, (_, i) => app.hslHex(hue + i * (0.09 + Math.random() * 0.25), 1, 0.45 + Math.random() * 0.2));
@@ -128,15 +130,15 @@ export function createExtras(app) {
   function smartEditor(a, put) {
     const kinds = Object.entries(SMART).map(([id, [name]]) => [id, name]);
     const initial = { profile: state.profiles[0].id, timer: '25', url: 'https://', open: '', text: '' };
-    const field = (props) => h('input', { type: 'text', value: a.value ?? '', style: 'width:min(100%,420px)', onchange: (e) => put({ ...a, value: e.target.value.trim() }), ...props });
+    const field = (props) => h('input', { type: 'text', value: a.value ?? '', style: 'width:min(100%,420px)', onchange: (e) => put((c) => ({ ...c, value: e.target.value.trim() })), ...props });
     return [
       select(a.do, kinds, (v) => put({ type: 'smart', do: v, value: initial[v] ?? '', trusted: true }), { 'aria-label': 'Mit csináljon' }),
-      a.do === 'open' && [field({ 'aria-label': 'Elérési út', placeholder: 'C:\\Program Files\\…' }), h('button', { class: 'cap', onclick: async () => { const f = await desktop?.pickFile(); if (f) put({ ...a, value: f, trusted: true }); } }, 'Tallózás')],
+      a.do === 'open' && [field({ 'aria-label': 'Elérési út', placeholder: 'C:\\Program Files\\…' }), h('button', { class: 'cap', onclick: async () => { const f = await desktop?.pickFile(); if (f) put((c) => ({ ...c, value: f, trusted: true })); } }, 'Tallózás')],
       a.do === 'url' && field({ 'aria-label': 'Webcím' }),
-      a.do === 'text' && [h('textarea', { rows: 3, maxlength: 2000, 'aria-label': 'Beírandó szöveg', value: a.value ?? '', onchange: (e) => put({ ...a, value: e.target.value }) }), h('p', { class: 'soft' }, 'Bármilyen kiosztással működik, emojikkal is. Jelszót ne tegyél ide: titkosítás nélkül tárolódik.')],
-      a.do === 'profile' && select(a.value, state.profiles.map((p) => [p.id, p.name]), (v) => put({ ...a, value: v }), { 'aria-label': 'Profil', missing: 'Törölt profil, válassz másikat' }),
-      a.do === 'timer' && h('label', { class: 'row' }, 'Hány perc', h('input', { type: 'number', min: 1, max: 600, value: a.value, onchange: (e) => put({ ...a, value: String(Math.max(1, Math.min(600, Number(e.target.value) || 25))) }) })),
-      RISKY.includes(a.do) && !a.trusted && h('div', { class: 'stack' }, h('p', {}, 'Ez importált profilból jött. Nézd meg, mit csinál, és csak akkor engedélyezd, ha megbízol benne.'), h('button', { class: 'cap', onclick: () => put({ ...a, trusted: true }) }, 'Engedélyezés')),
+      a.do === 'text' && [h('textarea', { rows: 3, maxlength: 2000, 'aria-label': 'Beírandó szöveg', value: a.value ?? '', onchange: (e) => put((c) => ({ ...c, value: e.target.value })) }), h('p', { class: 'soft' }, 'Bármilyen kiosztással működik, emojikkal is. Jelszót ne tegyél ide: titkosítás nélkül tárolódik.')],
+      a.do === 'profile' && select(a.value, state.profiles.map((p) => [p.id, p.name]), (v) => put((c) => ({ ...c, value: v })), { 'aria-label': 'Profil', missing: 'Törölt profil, válassz másikat' }),
+      a.do === 'timer' && h('label', { class: 'row' }, 'Hány perc', h('input', { type: 'number', min: 1, max: 600, value: a.value, onchange: (e) => put((c) => ({ ...c, value: String(Math.max(1, Math.min(600, Number(e.target.value) || 25))) })) })),
+      RISKY.includes(a.do) && !a.trusted && h('div', { class: 'stack' }, h('p', {}, 'Ez importált profilból jött. Nézd meg, mit csinál, és csak akkor engedélyezd, ha megbízol benne.'), h('button', { class: 'cap', onclick: () => put((c) => ({ ...c, trusted: true })) }, 'Engedélyezés')),
       a.do === 'headset' && h('p', { class: 'soft' }, state.headset.addr ? `Ezt kapcsolja: ${state.headset.name}. Csatlakozik, és átteszi rá a hangot; ha már azon szól, leválasztja.` : 'Előbb válaszd ki a fejhallgatódat a Bluetooth oldalon.'),
       a.do === 'mic' && h('p', { class: 'soft' }, 'Amíg a mikrofon néma, ez a billentyű pirosan világít (Élő effekt és Festés közben).'),
       h('p', { class: 'soft' }, 'Csak akkor működik, amikor az Arclight fut. A háttérben is futhat.'),
@@ -151,7 +153,7 @@ export function createExtras(app) {
     const name = h('input', { type: 'text', 'aria-label': 'Program neve', placeholder: 'például chrome.exe', value: appDraft, oninput: (e) => { appDraft = e.target.value; }, list: 'apps', style: 'width:200px' });
     if (!state.profiles.some((p) => p.id === target)) target = state.profiles[0].id;
     const add = () => {
-      let exe = name.value.trim().toLowerCase();
+      let exe = name.value.trim().toLowerCase().replace(/^"|"$/g, '').split(/[\\/]/).pop();
       if (!exe) { toast('Add meg a program nevét, vagy válassz a listából.', true); return; }
       if (!exe.endsWith('.exe')) exe += '.exe';
       a.rules = [...a.rules.filter((r) => r.app !== exe), { app: exe, profile: target }]; appDraft = '';

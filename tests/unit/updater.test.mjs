@@ -28,3 +28,8 @@ test('frissítő: csak újabbat, és csak a saját kiadás címéről', async ()
   await assert.rejects(go({}, '9.1.0'), /Nincs ennél újabb/); await assert.rejects(go({}, '10.0.0'), /Nincs ennél újabb/); await assert.rejects(go({ tag: 'v9.1.0-beta' }), /Nincs ennél újabb/);
   await assert.rejects(go({ assets: [{ name, browser_download_url: `https://gonosz.example/${name}` }] }), /nem teljes/); await assert.rejects(go({ assets: [] }), /nem teljes/); await assert.rejects(go({ status: 403 }), /túl sok kérést/);
 });
+test('elakadt letöltés: hibát ad, nem vár örökké', async () => {
+  const base = 'https://github.com/VargaFerencINF/endorfy/releases/download/v9.0.0/', names = ['Arclight-telepito-9.0.0.exe', 'SHA256SUMS.txt'], dir = path.join(os.tmpdir(), `arclight-proba-${process.pid}`);
+  const fetch = async (url) => ({ ok: true, headers: new Headers(), json: async () => ({ tag_name: 'v9.0.0', assets: names.map((name) => ({ name, browser_download_url: base + name })) }), text: async () => `${'a'.repeat(64)}  ${names[0]}`, body: url.endsWith('.exe') ? (async function* () { yield Buffer.from('x'); await new Promise(() => {}); })() : null });
+  await assert.rejects(updater.download({ current: '1.0.0', fetch, dir, idle: 80 }), /Megszakadt a letöltés/); fs.rmSync(dir, { recursive: true, force: true });
+});

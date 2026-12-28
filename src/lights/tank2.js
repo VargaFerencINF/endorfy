@@ -20,11 +20,11 @@ const DUST = [150, 108, 58], SMOKE = [74, 66, 84];
 let memo = null;
 function state(k, t, p, input) {
   const aspect = k.aspect, top = k.top ?? 5;
-  if (memo && memo.t === t && memo.p === p.heat && memo.aspect === aspect && memo.hits === input.hits && memo.now === input.now) return memo;
+  if (memo && memo.t === t && memo.p === p.ramp && memo.aspect === aspect && memo.hits === input.hits && memo.now === input.now) return memo;
   const at = p.once ? t : t % TANK2_LENGTH, r = aspect / (top + 1), since = (x) => at - x;
   const typed = input.hits.map((h) => ({ x: h.x, y: (1 - h.v / aspect) * (top + 1) - 0.5, v: h.v, tone: h.tone, age: (input.now - h.at) * p.speed })).filter((h) => h.age >= 0 && h.age < BOOM_LENGTH + 0.3);
   const lastTyped = Math.min(9, ...typed.map((h) => h.age));
-  const s = { t, at, p: p.heat, hits: input.hits, now: input.now, aspect, r, top, heat: p.heat, body: p.body, size: p.scale, typed, lights: [], sparks: [] };
+  const s = { t, at, p: p.ramp, hits: input.hits, now: input.now, aspect, r, top, heat: p.heat, body: p.body, size: p.scale, typed, lights: [], sparks: [] };
   s.x = -0.4 + 0.43 * ease(at / T.stop) + 0.2 * ease((at - T.go) / 2.6);
   s.speed = at < T.stop ? Math.sin(Math.PI * clamp(at / T.stop)) : at > T.go ? Math.sin(Math.PI * clamp((at - T.go) / 2.6)) : 0;
   s.raise = 2.6 * ease((at - T.aim) / 0.85) - 2.75 * ease((at - T.lower) / 0.9) + 0.15 * ease((at - T.go) / 1); // a cső emelkedése: sor / szélesség

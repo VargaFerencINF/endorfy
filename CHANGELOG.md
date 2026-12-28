@@ -1,5 +1,15 @@
 # Változások
 
+## 3.4.0 (2026-12-28)
+
+- **Egér fénye**: leválasztáskor és kilépéskor nem ragad be az utolsó szín, a beépített effekt pihenéskor és ébredéskor nem indul újra.
+- **Mikrofon**: csak akkor piros, ha tényleg egyik mikrofonod sem él. Ha közben másik mikrofon lesz az alapértelmezett, szól.
+- **Fejhallgató**: a leválasztás a legutóbbi hangkimenetre vált vissza, és szól, ha nem sikerült. A csak telefonos hangot tudó fejhallgatók is működnek.
+- **Zene**: az egér zenés fénye effektváltás után is szól. Újracsatlakozás után nem akadozik a billentyűzet fénye.
+- **Tálcán** nem rajzol fölöslegesen, így kevesebb processzort használ.
+- **Felület**: importált okos billentyűnél a javított cím lesz engedélyezve, a lenyíló listák elsőre nyitva maradnak, a festés lépésenként vonható vissza.
+- Öt ügynök 76 találata, a lista a HIBAK.md végén.
+
 ## 3.3.1 (2026-12-27)
 
 - **Az egér fénye nem él külön életet**: észreveszi, ha egy másik program is színeket küld az egérre, és azonnal visszateszi a sajátját.

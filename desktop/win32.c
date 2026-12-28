@@ -249,19 +249,29 @@ static napi_value audio_outputs(napi_env env, napi_callback_info info) {
 // Az alapértelmezett mikrofon némítása. 0: csak lekérdez, 1: némít, 2: visszakapcsol. Válasz: 0 él, 1 néma, 2 nincs mikrofon
 typedef struct Volume { const struct VolumeTable *lpVtbl; } Volume;
 struct VolumeTable { HRESULT (WINAPI *QueryInterface)(Volume *, REFIID, void **); ULONG (WINAPI *AddRef)(Volume *); ULONG (WINAPI *Release)(Volume *); void *others[11]; HRESULT (WINAPI *SetMute)(Volume *, BOOL, LPCGUID); HRESULT (WINAPI *GetMute)(Volume *, BOOL *); };
-static napi_value mic_mute(napi_env env, napi_callback_info info) {
+// A hívásokhoz és a minden máshoz használt mikrofon külön eszköz lehet: csak akkor néma, ha egyik sem él.
+// Amit elnémított, azt megjegyzi, és visszakapcsoláskor azokat is visszaadja, amelyek közben már nem alapértelmezettek.
+static wchar_t muted_mics[8][256];
+static void mute_device(IMMDevice *dev, uint32_t want, uint32_t *out) {
   static const GUID iid = { 0x5cdf2c82, 0x841e, 0x4546, { 0x97, 0x22, 0x0c, 0xf7, 0x40, 0x78, 0x22, 0x9a } };
-  uint32_t want = arg_uint(env, info), out = 2; HRESULT init = CoInitializeEx(NULL, COINIT_MULTITHREADED); IMMDeviceEnumerator *all = NULL;
-  if (SUCCEEDED(CoCreateInstance(&CLSID_MMDeviceEnumerator, NULL, CLSCTX_ALL, &IID_IMMDeviceEnumerator, (void **)&all))) for (int i = 0; i < 2; i++) {
-    IMMDevice *dev = NULL; Volume *v = NULL; BOOL mute = FALSE;
-    if (SUCCEEDED(IMMDeviceEnumerator_GetDefaultAudioEndpoint(all, eCapture, i ? eConsole : eCommunications, &dev)) && SUCCEEDED(IMMDevice_Activate(dev, &iid, CLSCTX_ALL, NULL, (void **)&v))) {
-      if (want) v->lpVtbl->SetMute(v, want == 1, NULL);
-      if (SUCCEEDED(v->lpVtbl->GetMute(v, &mute))) out = mute ? 1 : 0;
-    }
-    if (v) v->lpVtbl->Release(v);
-    if (dev) IMMDevice_Release(dev);
+  Volume *v = NULL; BOOL mute = FALSE; LPWSTR id = NULL;
+  if (FAILED(IMMDevice_Activate(dev, &iid, CLSCTX_ALL, NULL, (void **)&v))) return;
+  if (want) v->lpVtbl->SetMute(v, want == 1, NULL);
+  if (SUCCEEDED(v->lpVtbl->GetMute(v, &mute)) && out) { if (!mute) *out = 0; else if (*out == 2) *out = 1; }
+  if (want == 1 && mute && SUCCEEDED(IMMDevice_GetId(dev, &id)) && lstrlenW(id) < 256) {
+    int free_at = -1; for (int i = 0; i < 8; i++) { if (!lstrcmpW(muted_mics[i], id)) { free_at = -1; break; } if (!muted_mics[i][0] && free_at < 0) free_at = i; }
+    if (free_at >= 0) lstrcpyW(muted_mics[free_at], id);
   }
-  if (all) IMMDeviceEnumerator_Release(all);
+  if (id) CoTaskMemFree(id);
+  v->lpVtbl->Release(v);
+}
+static napi_value mic_mute(napi_env env, napi_callback_info info) {
+  uint32_t want = arg_uint(env, info), out = 2; HRESULT init = CoInitializeEx(NULL, COINIT_MULTITHREADED); IMMDeviceEnumerator *all = NULL;
+  if (SUCCEEDED(CoCreateInstance(&CLSID_MMDeviceEnumerator, NULL, CLSCTX_ALL, &IID_IMMDeviceEnumerator, (void **)&all))) {
+    for (int i = 0; i < 2; i++) { IMMDevice *dev = NULL; if (SUCCEEDED(IMMDeviceEnumerator_GetDefaultAudioEndpoint(all, eCapture, i ? eConsole : eCommunications, &dev)) && dev) { mute_device(dev, want, &out); IMMDevice_Release(dev); } }
+    if (want == 2) for (int i = 0; i < 8; i++) if (muted_mics[i][0]) { IMMDevice *dev = NULL; if (SUCCEEDED(IMMDeviceEnumerator_GetDevice(all, muted_mics[i], &dev)) && dev) { mute_device(dev, 2, NULL); IMMDevice_Release(dev); } muted_mics[i][0] = 0; }
+    IMMDeviceEnumerator_Release(all);
+  }
   if (SUCCEEDED(init)) CoUninitialize();
   return number(env, out);
 }

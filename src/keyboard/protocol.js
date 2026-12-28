@@ -103,15 +103,23 @@ export class Keyboard {
 
   // Egyszerre mindig csak egy kérés van úton.
   exclusive(job) {
-    const run = this.queue.then(job);
+    const run = this.queue.then(async () => {
+      // Egy elveszett END után a billentyűzet írás módban maradt: a következő művelet előtt lezárja
+      if (this.needsEnd) try { await this.#query(CMD.END, 0); this.needsEnd = false; } catch { /* a következő alkalommal újra */ }
+      return job();
+    });
     this.queue = run.catch(() => {});
     return run;
   }
 
   // A Windows néha nem tud átadni egy csomagot. Minden csomag a saját helyére ír, ezért nyugodtan újraküldhető.
+  async #send(packet) {
+    let timer; // egy soha be nem fejeződő küldés az egész sort megállítaná
+    try { return await Promise.race([this.device.sendReport(REPORT_ID, packet), new Promise((_, no) => { timer = setTimeout(() => no(Object.assign(new KeyboardError('A billentyűzet nem veszi át az adatot.'), { stuck: true })), 1500); })]); } finally { clearTimeout(timer); }
+  }
   async #push(packet) {
-    for (const wait of [20, 60, 150, 0]) try { return await this.device.sendReport(REPORT_ID, packet); } catch (e) {
-      if (!wait || !this.device.opened) throw e;
+    for (const wait of [20, 60, 150, 0]) try { return await this.#send(packet); } catch (e) {
+      if (!wait || e.stuck || !this.device.opened) throw e;
       await new Promise((done) => setTimeout(done, wait));
     }
     return undefined;
@@ -160,8 +168,8 @@ export class Keyboard {
     return this.exclusive(async () => {
       let out;
       // A BEGIN válasza is elveszhet úgy, hogy a billentyűzet már írás módban van: az END ilyenkor is kimegy
-      try { await this.#query(CMD.BEGIN, 0); out = await job(); } catch (e) { await this.#query(CMD.END, 0).catch(() => {}); throw e; }
-      await this.#query(CMD.END, 0);
+      try { await this.#query(CMD.BEGIN, 0); out = await job(); } catch (e) { await this.#query(CMD.END, 0).catch(() => { this.needsEnd = true; }); throw e; }
+      try { await this.#query(CMD.END, 0); } catch (e) { this.needsEnd = true; throw e; }
       return out;
     });
   }

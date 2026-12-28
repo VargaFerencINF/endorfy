@@ -1,5 +1,6 @@
 // Profilok tárolása a böngészőben, importált fájlok ellenőrzése.
 import { SMART } from '../extras/extras.js';
+import { MODELS } from '../keyboard/models.js';
 import { LIVE_EFFECTS } from '../lights/effects.js';
 import { CLICK_EFFECTS } from '../lights/reactions.js';
 import { OWN_EFFECTS } from '../mouse/lights.js';
@@ -74,15 +75,15 @@ function cleanExtras(raw) {
 }
 
 export function load() {
-  let raw = null;
-  try { raw = JSON.parse(localStorage.getItem(KEY)); } catch { /* sérült adat: tiszta indulás */ }
+  let raw = null, broken = false;
+  try { raw = JSON.parse(localStorage.getItem(KEY)); } catch { broken = true; }
   // Egy sérült bejegyzés nem viheti magával a többit; az eredeti szöveg külön megmarad
-  let bad = !!raw && raw.profiles !== undefined && !Array.isArray(raw.profiles);
+  let bad = broken || !!raw && raw.profiles !== undefined && !Array.isArray(raw.profiles);
   const profiles = (Array.isArray(raw?.profiles) ? raw.profiles : []).flatMap((p) => { try { const c = cleanProfile(p, true); c.id = str(p.id, c.id); return [c]; } catch { bad = true; return []; } });
   let rest; try { rest = cleanExtras(raw); } catch { bad = true; rest = cleanExtras(null); }
   if (bad) try { localStorage.setItem(`${KEY}-serult`, localStorage.getItem(KEY)); } catch { /* nincs hely a másolatnak */ }
   if (!profiles.length) profiles.push(newProfile('Alap'));
-  return { profiles, current: profiles.some((p) => p.id === raw?.current) ? raw.current : profiles[0].id, legend: ['hu', 'us', 'de'].includes(raw?.legend) ? raw.legend : 'hu', models: raw?.models ?? {}, backups: raw?.backups ?? {}, demo: raw?.demo ?? { model: 'thock', layout: 'ansi' }, returnTo: typeof raw?.returnTo === 'string' && profiles.some((p) => p.id === raw.returnTo) ? raw.returnTo : null, damaged: bad, ...rest };
+  return { profiles, current: profiles.some((p) => p.id === raw?.current) ? raw.current : profiles[0].id, legend: ['hu', 'us', 'de'].includes(raw?.legend) ? raw.legend : 'hu', models: Object.fromEntries(Object.entries(raw?.models ?? {}).filter(([, m]) => MODELS[m?.model]?.[m.layout])), backups: raw?.backups ?? {}, demo: MODELS[raw?.demo?.model]?.[raw.demo.layout] ? raw.demo : { model: 'thock', layout: 'ansi' }, returnTo: typeof raw?.returnTo === 'string' && profiles.some((p) => p.id === raw.returnTo) ? raw.returnTo : null, damaged: bad, ...rest };
 }
 // Más programok JSON fájljai nem profilok
 export const isProfile = (p) => !!p && typeof p === 'object' && !Array.isArray(p) && (['hw', 'paint', 'live'].includes(p.light) || ['hw', 'live', 'keymap', 'paint'].some((k) => p[k] && typeof p[k] === 'object' && !Array.isArray(p[k])) || Array.isArray(p.macros));

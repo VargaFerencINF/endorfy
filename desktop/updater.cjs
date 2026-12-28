@@ -13,7 +13,7 @@ async function get(fetch, url, headers) {
   return r;
 }
 // Visszaadja az ellenőrzött telepítő útvonalát
-async function download({ current, fetch, dir, progress = () => {} }) {
+async function download({ current, fetch, dir, progress = () => {}, idle = 30000 }) {
   const release = await (await get(fetch, LATEST, { Accept: 'application/vnd.github+json' })).json(), version = /^v(\d+\.\d+\.\d+)$/.exec(release?.tag_name ?? '')?.[1];
   if (!version || !newer(version, current)) throw new Error('Nincs ennél újabb változat.');
   const name = `Arclight-telepito-${version}.exe`, asset = (n) => { const url = release.assets?.find((a) => a.name === n)?.browser_download_url; if (url !== `${FILES}v${version}/${n}`) throw new Error('Az új változat még nem teljes. Próbáld pár perc múlva.'); return url; };
@@ -24,7 +24,11 @@ async function download({ current, fetch, dir, progress = () => {} }) {
   const reply = await get(fetch, exeUrl), total = Number(reply.headers.get('content-length')) || 0, part = path.join(dir, `${name}.part`), hash = crypto.createHash('sha256'), file = fs.openSync(part, 'w');
   let done = 0, told = 0;
   try {
-    for await (const chunk of reply.body) {
+    // Ha fél percig egy bájt sem jön, megszakadtnak veszi: különben örökre várna
+    const it = reply.body[Symbol.asyncIterator]();
+    for (;;) {
+      let timer; const { done: end, value: chunk } = await Promise.race([it.next(), new Promise((_, no) => { timer = setTimeout(() => no(new Error('elakadt')), idle); })]).finally(() => clearTimeout(timer));
+      if (end) break;
       fs.writeSync(file, chunk); hash.update(chunk); done += chunk.length;
       if (done > MAX) throw new Error('A letöltött fájl túl nagy, ezért megállítottam.');
       if (Date.now() - told > 120) { told = Date.now(); progress({ done, total }); }

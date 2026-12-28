@@ -1,4 +1,5 @@
 // Effektcsempék élő mini-előnézettel. Egyszerre csak annyit rajzol, amennyi nem lassítja a programot.
+import { unseen } from './seen.js';
 import { h } from './ui.js';
 
 const W = 132, H = 40, BUDGET = 7; // ezredmásodperc órajelenként
@@ -26,7 +27,7 @@ function demoInput(keys, t) {
   return { hits, last, heat, bands, music: { beat, count: Math.floor(t / 0.5), level: 0.5 }, screen: { width: 12, height: 4, data }, now: t, keys };
 }
 export function drawTiles(keys, now) {
-  if (!tiles.length || document.hidden || frame++ % 2 || (still.matches && tiles.every((x) => x.done))) return;
+  if (!tiles.length || unseen() || frame++ % 2 || (still.matches && tiles.every((x) => x.done))) return;
   const start = performance.now(), size = Math.min(10, 0.92 * W * (keys[44] ? 1 / 21 : 1 / 15));
   for (let i = 0; i < tiles.length && performance.now() - start < BUDGET; i++) {
     const x = tiles[next++ % tiles.length], box = x.canvas.getBoundingClientRect();

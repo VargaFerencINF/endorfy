@@ -23,7 +23,9 @@ const prefsFile = () => path.join(app.getPath('userData'), 'ablak.json');
 const prefs = { autostart: false, keepRunning: true };
 const loadPrefs = () => { try { const p = JSON.parse(fs.readFileSync(prefsFile(), 'utf8')); for (const k of Object.keys(prefs)) if (typeof p[k] === 'boolean') prefs[k] = p[k]; } catch { /* első indulás */ } };
 const send = (channel, data) => { if (win && !win.isDestroyed()) win.webContents.send(channel, data); };
-const show = () => { if (win.isMinimized()) win.restore(); win.show(); win.focus(); };
+// Ha közben lehúzták azt a képernyőt, ahol az ablak volt, a megmaradón jelenik meg
+const onScreen = (b) => { const a = screen.getDisplayMatching(b).workArea, seen = Math.min(b.x + b.width, a.x + a.width) - Math.max(b.x, a.x); return seen > 200 && b.y >= a.y - 10 && b.y < a.y + a.height - 100; };
+const show = () => { const b = win.getNormalBounds(); if (!onScreen(b)) { const a = screen.getPrimaryDisplay().workArea, width = Math.min(b.width, a.width), height = Math.min(b.height, a.height); win.setBounds({ x: a.x + Math.round((a.width - width) / 2), y: a.y + Math.round((a.height - height) / 2), width, height }); } if (win.isMinimized()) win.restore(); win.show(); win.focus(); };
 
 /* ---------- Figyelők: csak az fut, amire a felületnek éppen szüksége van ---------- */
 const timers = {};
@@ -39,15 +41,16 @@ function cpuLoad() {
 }
 // Védett játék mellett a program nem figyel billentyűt és egeret, nem ír be szöveget, és nem nézi a képernyőt.
 // Nem rejtőzik: tényleg abbahagyja, amit egy csalásvédelem félreérthetne.
-let safe = null, safeSet = { mode: 'auto', apps: [] }, wanted = {}, running = false, cleaned = false, playing = null;
+let safe = null, safeSet = { mode: 'auto', apps: [] }, wanted = {}, running = false, cleaned = false, playing = null, quiet = 0;
 function checkSafe() {
   let names = [];
   try { names = win32 ? win32.processes() : []; } catch (e) { console.error(e); }
   // Üres lista sosem valódi: ha a lekérdezés nem sikerült, marad az előző állapot
   if (names.length) running = names.some((n) => n.toLowerCase() === 'worldoftanks.exe');
   // A játék indulása külön jelzés: akkor is kell, ha a védett mód állandóan be van kapcsolva
-  const game = names.length ? games.protectedGame(names, safeSet.apps) : playing;
-  if (game !== playing) { playing = game; send('playing', playing); }
+  const game = names.length ? games.protectedGame(names, safeSet.apps) : null;
+  // Egy játék egy jelzés: az indítója, maga a játék és az utána futó szolgáltatás más-más néven látszik
+  if (names.length) { quiet = game ? 0 : quiet + 1; if (game && !playing) { playing = game; send('playing', game); } else if (!game && quiet >= 2) playing = null; }
   const next = safeSet.mode === 'always' ? 'mindig' : names.length ? game : win32 && safe !== 'mindig' ? safe : null;
   if (next === safe) return;
   safe = next;
@@ -107,6 +110,7 @@ function createWindow(hidden) {
   });
   win.removeMenu();
   if (max) win.once('show', () => win.maximize());
+  for (const e of ['show', 'restore', 'hide', 'minimize']) win.on(e, () => send('shown', win.isVisible() && !win.isMinimized()));
   for (const e of ['resize', 'move', 'maximize', 'unmaximize']) win.on(e, keepBounds);
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
@@ -193,7 +197,10 @@ app.whenReady().then(() => {
   createWindow((process.argv.includes('--hidden') || process.argv.includes('--reset')) && !!tray);
   if (process.argv.includes('--reset')) setTimeout(leave, 45000);
   // Félbemaradt Bluetooth-javítás pótlása
-  if (process.platform === 'win32' && fs.existsSync(btFile())) setTimeout(() => btCall('restore', []), 4000);
+  if (process.platform === 'win32' && fs.existsSync(btFile())) {
+    let left = 20; const again = async () => { if (quitting || !fs.existsSync(btFile()) || --left < 0) return; await btCall('restore', []); setTimeout(again, 30000); }; // bejelentkezéskor az adapter még nem biztos, hogy él
+    setTimeout(again, 4000);
+  }
 });
 
 /* ---------- Kérések a felülettől ---------- */
@@ -247,7 +254,8 @@ handle('game-setup', async ({ game, on }) => {
   if (game === 'cs2') games.setCs2(games.cs2Folder(await games.steamPath()), games.readToken(path.join(app.getPath('userData'), 'cs2-kulcs.txt')), !!on);
   else if (game === 'wrc') games.setWrc(app.getPath('documents'), !!on);
 });
-handle('type', (text) => { if (safe) throw new Error('Védett játék fut, ezért most nem írok be szöveget.'); if (!win32) throw new Error('Szöveget csak Windowson tud beírni.'); return win32.typeText(String(text).slice(0, 5000), () => !!safe); });
+let typing = Promise.resolve(); // két szöveg egymás után, nem összekeverve
+handle('type', (text) => { if (safe) throw new Error('Védett játék fut, ezért most nem írok be szöveget.'); if (!win32) throw new Error('Szöveget csak Windowson tud beírni.'); const mine = typing.then(() => win32.typeText(String(text).slice(0, 5000), () => !!safe)); typing = mine.catch(() => {}); return mine; });
 // Rövid felirat a képernyő sarkában profil-, DPI- vagy fényváltáskor. Csak arra a másfél másodpercre létezik az ablak,
 // kattintani nem lehet rá, és védett játék közben nem jelenik meg: az áttetsző felső ablakokat a csalásvédelmek figyelik.
 let osd = null, osdTimer = null, osdNext = null;
@@ -262,8 +270,8 @@ async function showOsd(d) {
   if (!osd) {
     osd = new BrowserWindow({ x, y, width: W, height: H, show: false, frame: false, transparent: true, resizable: false, movable: false, focusable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, roundedCorners: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
     osd.setIgnoreMouseEvents(true); osd.setAlwaysOnTop(true, 'screen-saver');
-    const mine = osd; mine.on('closed', () => { if (osd === mine) osd = null; });
-    try { await mine.loadFile(path.join(__dirname, 'osd.html')); } catch { return false; }
+    const mine = osd; mine.webContents.on('render-process-gone', () => { if (osd === mine) closeOsd(); }); mine.on('closed', () => { if (osd === mine) osd = null; });
+    try { await mine.loadFile(path.join(__dirname, 'osd.html')); } catch { if (osd === mine) closeOsd(); if (!mine.isDestroyed()) mine.destroy(); return false; }
     if (osd !== mine || safe) { if (!mine.isDestroyed()) mine.destroy(); return false; }
     mine.ready = true;
     if (osdNext !== d) return showOsd(osdNext);
@@ -314,35 +322,54 @@ handle('hub-close', () => new Promise((done) => { if (process.platform !== 'win3
 const LAMP = 'logi_lamparray_service', LIGHTING = 'HKCU\\Software\\Microsoft\\Lighting', RIVALS = { 'openrgb.exe': 'OpenRGB', 'signalrgb.exe': 'SignalRGB', 'signalrgblauncher.exe': 'SignalRGB', 'artemis.ui.windows.exe': 'Artemis', 'lightingservice.exe': 'ASUS Aura' };
 const run = (file, args) => new Promise((done) => execFile(file, args, { windowsHide: true, timeout: 90000 }, (e, out) => done({ ok: !e, out: String(out ?? '') })));
 const lampRuns = () => win32.processes().some((n) => n.toLowerCase() === `${LAMP}.exe`);
+const number = async (key, name) => { const m = new RegExp(`${name}\\s+REG_DWORD\\s+0x([0-9a-f]+)`, 'i').exec((await run('reg', ['query', key, '/v', name])).out); return m ? parseInt(m[1], 16) : null; };
+const LAMP_KEY = `HKLM\\SYSTEM\\CurrentControlSet\\Services\\${LAMP}`;
+// A Windows beállítását percenként egyszer olvassa újra, és játék közben egyáltalán nem indít hozzá programot
+let lighting = { at: 0, on: true }, asking = null;
 async function lightRivals() {
   if (!win32) return { names: [], lamp: false, dynamic: false };
   const names = win32.processes().map((n) => RIVALS[n.toLowerCase()]).filter(Boolean), lamp = lampRuns();
-  // Az érték hiányában a Windows alapból bekapcsolva tartja
-  return { names: [...new Set(names)], lamp, dynamic: lamp && !/AmbientLightingEnabled\s+REG_DWORD\s+0x0\b/i.test((await run('reg', ['query', LIGHTING, '/v', 'AmbientLightingEnabled'])).out) };
+  if (lamp && !safe && Date.now() - lighting.at > 60000) await (asking ??= number(LIGHTING, 'AmbientLightingEnabled').then((v) => { lighting = { at: Date.now(), on: v !== 0 }; }).finally(() => { asking = null; })); // az érték hiányában a Windows alapból bekapcsolva tartja
+  return { names: [...new Set(names)], lamp, dynamic: lamp && lighting.on };
 }
 handle('light-rivals', lightRivals);
+// Az eredeti állapot feljegyzése: a visszakapcsolás pontosan azt állítja vissza, amit a program változtatott meg
+const lightFile = () => path.join(app.getPath('userData'), 'windows-fenyek.json');
+const lightWas = () => { try { return JSON.parse(fs.readFileSync(lightFile(), 'utf8')) ?? {}; } catch { return {}; } };
 handle('light-rival-fix', async (step) => {
   if (!win32) throw new Error('Ez csak Windowson működik.');
-  const dynamic = async (on) => { if (!(await run('reg', ['add', LIGHTING, '/v', 'AmbientLightingEnabled', '/t', 'REG_DWORD', '/d', on ? '1' : '0', '/f'])).ok) throw new Error('A beállítást nem sikerült átírni. Kapcsold át kézzel: Gépház, Személyre szabás, Dinamikus megvilágítás.'); };
+  const reg = async (args) => { lighting.at = 0; if (!(await run('reg', args)).ok) throw new Error('A beállítást nem sikerült átírni. Kapcsold át kézzel: Gépház, Személyre szabás, Dinamikus megvilágítás.'); };
+  const put = (v) => reg(['add', LIGHTING, '/v', 'AmbientLightingEnabled', '/t', 'REG_DWORD', '/d', String(v), '/f']);
   // Szolgáltatáshoz rendszergazdai engedély kell: a Windows megkérdezi
   const service = (what) => run('powershell', ['-NoProfile', '-Command', `Start-Process cmd -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '/d /c ${what}'`]);
-  if (step === 'windows') return void await dynamic(false);
+  const was = lightWas(), keep = () => { if (Object.keys(was).length) fs.writeFileSync(lightFile(), JSON.stringify(was)); else fs.rmSync(lightFile(), { force: true }); };
+  if (step === 'windows') { if (!('dynamic' in was)) { was.dynamic = await number(LIGHTING, 'AmbientLightingEnabled'); keep(); } return void await put(0); }
   if (step === 'service') {
+    if (!('start' in was)) { was.start = await number(LAMP_KEY, 'Start') ?? 2; keep(); }
     await service(`sc stop ${LAMP} & sc config ${LAMP} start= disabled`);
     for (let i = 0; i < 20 && lampRuns(); i++) await new Promise((r) => setTimeout(r, 250));
     if (lampRuns()) throw new Error('A szolgáltatás még fut. Ha a Windows engedélyt kért, fogadd el, és próbáld újra.');
     return undefined;
   }
   if (step !== 'undo') throw new Error('Ismeretlen lépés.');
-  await dynamic(true);
-  const at = await run('sc', ['qc', LAMP]); if (at.ok && /START_TYPE\s*:\s*4/.test(at.out)) await service(`sc config ${LAMP} start= auto & sc start ${LAMP}`);
+  if (!Object.keys(was).length) Object.assign(was, { dynamic: 1, start: 2 }); // a 3.3.1 még nem jegyezte fel
+  if ('start' in was) {
+    if (await number(LAMP_KEY, 'Start') === 4 && was.start !== 4) {
+      await service(`sc config ${LAMP} start= ${was.start === 3 ? 'demand' : 'auto'} & sc start ${LAMP}`);
+      if (await number(LAMP_KEY, 'Start') === 4) throw new Error('A Logitech fényszolgáltatásának visszakapcsolásához a Windows engedélye kell. Próbáld újra, és fogadd el a kérdést.');
+    }
+    delete was.start; keep();
+  }
+  if ('dynamic' in was) { if (was.dynamic === null) await reg(['delete', LIGHTING, '/v', 'AmbientLightingEnabled', '/f']); else await put(was.dynamic); delete was.dynamic; keep(); }
   return undefined;
 });
 handle('mic', (want) => (win32 ? win32.mic([1, 2].includes(want) ? want : 0) : 2));
 // A Bluetooth külön folyamatban él. Ha egy illesztőprogram nem válaszol, ezt a folyamatot cseréli le, a program megy tovább.
 let btHost = null, btNext = 0;
 const btWaiting = new Map(), BT_LIMIT = new Map([['snapshot', 20000], ['log', 5000], ['output', 10000], ['search', 45000], ['repair', 180000], ['pair', 240000]]), btFile = () => path.join(app.getPath('userData'), 'bluetooth-vissza.json');
-function btStop(text) { const p = btHost; btHost = null; p?.kill(); for (const [id, w] of btWaiting) { clearTimeout(w.timer); btWaiting.delete(id); w.done({ error: text }); } }
+function btStop(text) {
+  if (btHost && !quitting) setTimeout(() => { if (!quitting && fs.existsSync(btFile())) btCall('restore', []); }, 3000); // amit közben kikapcsolt, azt az új folyamat visszakapcsolja
+  const p = btHost; btHost = null; p?.kill(); for (const [id, w] of btWaiting) { clearTimeout(w.timer); btWaiting.delete(id); w.done({ error: text }); } }
 function btCall(cmd, args) {
   if (quitting) return Promise.resolve({ error: 'A program épp kilép.' });
   if (!btHost) {
@@ -371,5 +398,5 @@ handle('prefs', (change) => {
     fs.writeFileSync(prefsFile(), JSON.stringify(prefs));
     if ('autostart' in change && process.platform === 'win32') app.setLoginItemSettings({ openAtLogin: prefs.autostart, args: ['--hidden'] });
   }
-  return { ...prefs, native: !!win32, reset: process.argv.includes('--reset'), panicKey: panicking || globalShortcut.isRegistered(PANIC), broken: process.platform === 'win32' && !win32, version: app.getVersion() };
+  return { ...prefs, native: !!win32, reset: panicking || process.argv.includes('--reset'), quitting: quitting && !panicking, shown: !!win?.isVisible() && !win.isMinimized(), panicKey: panicking || globalShortcut.isRegistered(PANIC), broken: process.platform === 'win32' && !win32, version: app.getVersion() };
 });

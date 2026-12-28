@@ -34,12 +34,13 @@ export function toast(text, bad = false) {
 export function ask({ title, text, input, ok, cancel = 'Mégse' }) {
   const dlg = document.getElementById('dialog');
   return new Promise((resolve) => {
+    let answer = null;
     const field = input === undefined ? null : h('input', { type: 'text', value: input, maxlength: 40, 'aria-label': title });
-    const form = h('form', { method: 'dialog', onsubmit: () => { resolve(field ? field.value.trim() || null : true); } },
+    const form = h('form', { method: 'dialog', onsubmit: () => { answer = field ? field.value.trim() || null : true; } },
       h('h2', {}, title), text && h('p', { class: 'soft' }, text), field,
       h('div', { class: 'row' }, h('button', { class: 'cap strong' }, ok), h('button', { class: 'cap', type: 'button', onclick: () => dlg.close() }, cancel)));
     dlg.replaceChildren(form);
-    dlg.onclose = () => resolve(null);
+    dlg.onclose = () => resolve(answer); // bezárás után: addigra a fókusz is visszakerült a helyére
     dlg.showModal();
     field?.select();
   });
