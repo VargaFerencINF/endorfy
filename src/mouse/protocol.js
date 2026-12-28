@@ -30,6 +30,8 @@ export const memory = {
     for (let i = 0; i < DPI_LEVELS; i++) { const v = list[i] ?? 0; p[AT.DPI + i * 2] = v & 255; p[AT.DPI + i * 2 + 1] = v >> 8; }
     p[AT.DEFAULT] = Math.max(0, Math.min(list.length - 1, start)); p[AT.SHIFT] = Math.max(0, Math.min(list.length - 1, shift));
   },
+  // Csak a DPI-szinteket és a gyakoriságot veszi át, a gombokhoz és a fényhez nem nyúl
+  withDpi(p, from) { const out = p.slice(); out.set(from.subarray(0, AT.DPI + DPI_LEVELS * 2)); return out; },
   start: (p) => p[AT.DEFAULT], shift: (p) => p[AT.SHIFT],
   button: (p, i) => [...p.subarray(AT.BUTTONS + i * 4, AT.BUTTONS + i * 4 + 4)],
   setButton: (p, i, code) => p.set(code, AT.BUTTONS + i * 4),
@@ -236,13 +238,16 @@ export class GamingMouse {
         dir.set([0, this.sector, 1, 0], (this.sector - 1) * 4);
         if (!fine || dir.some((v, i) => i < dir.length - 2 && v !== this.directory[i])) await this.#writeSector(0, dir); // az ép tartalomjegyzéket nem írja újra
       }
-      if (!this.onboard) await this.call('memory', 1, [ONBOARD]);
+      // Az egér a működő memóriájából dolgozik, és ugyanannak a profilnak a kiválasztására nem olvassa újra a tároltat.
+      // Egy pillanatra szoftveres módba, majd vissza: ettől biztosan az új DPI-listát és gombokat tölti be.
+      await this.call('memory', 1, [2]); this.onboard = false;
+      await this.call('memory', 1, [ONBOARD]);
       await this.call('memory', 3, [0, this.sector]);
       await this.reload();
       if (!this.onboard || this.damaged || !this.used) throw new MouseError('Az egér nem vette át a mentett beállítást.');
     } catch (e) {
       // Bármelyik lépés bukik el: visszateszi az előzőt, és ha az sem megy, szoftveres módra vált, ahol a gombok alapból működnek
-      try { if (!old || !this.onboard) throw e; await this.#writeSector(this.sector, old); await this.reload(); if (this.damaged || !this.used) throw e; } catch { await this.#unmute().catch(() => {}); await this.call('memory', 1, [2]).catch(() => {}); this.onboard = false; }
+      try { if (!old) throw e; await this.#writeSector(this.sector, old); await this.call('memory', 1, [ONBOARD]); await this.reload(); if (this.damaged || !this.used) throw e; } catch { await this.#unmute().catch(() => {}); await this.call('memory', 1, [2]).catch(() => {}); this.onboard = false; }
       throw e;
     }
   }

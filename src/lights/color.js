@@ -7,3 +7,12 @@ export const add = (a, b) => [Math.min(255, a[0] + b[0]), Math.min(255, a[1] + b
 export const clamp = (v) => Math.max(0, Math.min(1, v));
 export const fract = (v) => v - Math.floor(v);
 export const hash = (a, b = 0) => fract(Math.sin(a * 127.1 + b * 311.7) * 43758.5453);
+// Fényerő, 1 fölött overdrive. A LED 255-nél a fizikai csúcson van, ezért fölötte a tartalékot használja ki:
+// megemeli a sötétebb részeket, és ami már teljes erővel ég, ahhoz a többi színt is hozzákeveri. A fekete fekete marad.
+export function boost(c, k) {
+  if (k <= 1) return [c[0] * k, c[1] * k, c[2] * k];
+  const over = Math.min(1, k - 1), n = c.map((v) => clamp(v / 255)), top = Math.max(...n);
+  if (!top) return [0, 0, 0];
+  const lift = top ** (1 / (1 + 1.2 * over)) / top, white = 0.38 * over * (top * lift) ** 3; // az arányt tartva emel, így a szín árnyalata megmarad
+  return n.map((v) => { const x = Math.min(1, v * lift); return 255 * (x + (1 - x) * white); });
+}

@@ -2,6 +2,7 @@ import { MODELS, FACTORY_CODES } from '../keyboard/models.js';
 import { Keyboard, VENDOR_ID, USAGE_PAGE, CFG, macroBytes } from '../keyboard/protocol.js';
 import { LIVE_EFFECTS, HARDWARE_MODES, palette, ramp, hsl, hexToRgb, rgbToHex, compileFormula } from '../lights/effects.js';
 import { LEGENDS, MODIFIERS, MEDIA, SHORTCUTS, MACRO_MODES, PRODUCTS, usageLabel, usageName, usageList, encodeAction, describeAction, shortAction, codeUsage, eventUsage, textToEvents, releaseHeld } from '../keyboard/keys.js';
+import { boost } from '../lights/color.js';
 import { MusicAnalyser, spectrum } from '../lights/music.js';
 import { h, select, slider, toast, ask as askUser, download } from './ui.js';
 import { SLOT_COUNT, createExtras, assignSlots, slotCode, slotKeys, isNight } from '../extras/extras.js';
@@ -141,7 +142,7 @@ function computeColors(now, plain = false) {
   const out = new Map();
   if (p.light === 'paint') {
     const base = hexToRgb(p.paintBase), k = p.paintBright / 100;
-    for (const key of keys) out.set(key.id, (p.paint[key.id] ? hexToRgb(p.paint[key.id]) : base).map((v) => v * k));
+    for (const key of keys) out.set(key.id, boost(p.paint[key.id] ? hexToRgb(p.paint[key.id]) : base, k));
   } else if (p.light === 'hw') {
     const mode = HARDWARE_MODES.find((m) => m.id === p.hw.mode) ?? HARDWARE_MODES[0];
     phase += dt * (0.4 + p.hw.speed * 0.35);
@@ -167,7 +168,7 @@ function computeColors(now, plain = false) {
       const rowColor = hexToRgb(p.live.rowColor);
       drawRow(out, F_ROW, p.live.rowF, rowColor); drawRow(out, N_ROW, p.live.rowN, rowColor);
       if (p.live.caps && system.caps && out.has(63)) out.set(63, [255, 30, 30]);
-      for (const [id, c] of out) out.set(id, c.map((v) => Math.max(0, Math.min(255, v * k))));
+      for (const [id, c] of out) out.set(id, boost(c.map((v) => Math.max(0, Math.min(255, v))), k));
     } catch (e) {
       formula.run = null; formula.error = e.message; showFormulaError();
     }
@@ -588,6 +589,8 @@ function lightPanel() {
   }, name)));
   return [tabs, h('div', { class: 'cols studio' }, ...{ hw: hwPanel, paint: paintPanel, live: livePanel }[p.light](p))];
 }
+const power = (v) => (v > 100 ? `${v}% ⚡` : `${v}%`);
+const OVERDRIVE = () => h('p', { class: 'soft' }, '100% fölött overdrive: a halványabb részek is erősen világítanak, a teljes színek pedig fehérebbek és szemre fényesebbek lesznek.');
 function hwPanel(p) {
   const w = p.hw, m = HARDWARE_MODES.find((x) => x.id === w.mode) ?? HARDWARE_MODES[0];
   const percent = (v) => `${v * 25}%`;
@@ -600,6 +603,7 @@ function hwPanel(p) {
       m.dir && h('div', { class: 'row' }, 'Irány', [1, 0].map((v, i) => h('button', { class: 'cap', pressed: w.direction === v, onclick: () => { w.direction = v; hwChanged(); render(); } }, m.dir[i]))),
       m.color && !m.noRandom && h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: w.random, onchange: (e) => { w.random = e.target.checked; hwChanged(); render(); } }), 'Váltakozó színek'),
       m.color && (m.noRandom || !w.random) && colorRow(w.color, (c) => { w.color = c; hwChanged(); }),
+      w.brightness === 4 && h('p', { class: 'soft' }, 'Ennél többet a billentyűzet a saját effektjeinél nem enged. Az Élő effekt és a Festés fényereje 200%-ig mehet.'),
       m.noRandom && h('p', { class: 'soft' }, 'Ez az effekt négy színt ismer: pirosat, sárgát, zöldet és ciánt. A választott színhez legközelebbit kapod.')),
   ];
 }
@@ -625,7 +629,7 @@ function paintPanel(p) {
       h('label', { class: 'row' }, h('input', { type: 'color', value: p.paintBase, oninput: (e) => { p.paintBase = second = e.target.value; persist(); } }), 'Háttérszín a festetlen billentyűkhöz'),
       h('div', { class: 'row' }, h('button', { class: 'cap', onclick: () => gradient('x') }, 'Átmenet balról jobbra'), h('button', { class: 'cap', onclick: () => gradient('y') }, 'Átmenet fentről le')),
       h('p', { class: 'soft' }, 'Az átmenet az ecset színéből a háttérszínbe tart.'),
-      slider('Fényerő', p.paintBright, [0, 100, 5], (v) => `${v}%`, (v) => { p.paintBright = v; persist(); }),
+      slider('Fényerő', p.paintBright, [0, 200, 5], power, (v) => { p.paintBright = v; persist(); }),
       h('div', { class: 'row' },
         h('button', { class: 'cap strong', onclick: () => withKeyboard(() => kb.saveColors(colorBytes(computeColors(performance.now(), true))), 'A festés a billentyűzetre mentve') }, 'Mentés a billentyűzetre'),
         h('button', { class: 'cap', onclick: () => { keepPaint(p); p.paint = {}; persist(); render(); } }, 'Festés törlése'),
@@ -671,7 +675,7 @@ function livePanel(p) {
       fx.uses.includes('speed') && slider('Sebesség', l.speed, [0.1, 4, 0.1], times, set('speed')),
       fx.uses.includes('scale') && slider(l.effect === 'audio' ? 'Érzékenység' : 'Méret', l.scale, [0.3, 3, 0.1], times, set('scale')),
       fx.uses.includes('angle') && slider('Irány', l.angle, [0, 360, 5], (v) => `${v}°`, set('angle')),
-      slider('Fényerő', l.bright, [0, 100, 5], (v) => `${v}%`, set('bright')),
+      slider('Fényerő', l.bright, [0, 200, 5], power, set('bright')), OVERDRIVE(),
       h('h2', {}, 'Rétegek az effekt fölött'),
       h('div', { class: 'row' }, 'Leütésre', select(l.second, [['none', 'Semmi'], ...Object.entries(LIVE_EFFECTS).filter(([id, x]) => x.reactive && id !== 'heat' && (!x.scene || x.layer)).map(([id, x]) => [id, x.name])], (v) => { l.second = v; persist(); render(); }, { 'aria-label': 'Leütésre' }), l.second !== 'none' && h('input', { type: 'color', value: l.topColor, 'aria-label': 'Leütés színe', oninput: (e) => { l.topColor = e.target.value; persist(); } })),
       h('div', { class: 'row' }, rowPick('rowF', 'F-sor'), rowPick('rowN', 'Számsor'), (l.rowF !== 'none' || l.rowN !== 'none') && h('input', { type: 'color', value: l.rowColor, 'aria-label': 'Kijelző színe', oninput: (e) => { l.rowColor = e.target.value; persist(); } })),
@@ -1143,9 +1147,10 @@ async function startDesktop() {
     desktop.quitReady();
   };
   desktop.onQuit(quit);
+  // Ha az ablakban mozog az egér, akkor biztosan látszik
+  for (const n of ['pointermove', 'pointerdown']) addEventListener(n, (e) => { if (seen.hidden && (e.movementX || e.movementY || n === 'pointerdown')) { /* a böngésző álló egérnél is küld mozgást, ha átrendeződik az oldal */ seen.hidden = false; render(); } }, true);
   // Tálcára zárva nem rajzol fölöslegesen, és a billentyűzetes játék is visszaadja a fényeket
   desktop.onShown?.((on) => { seen.hidden = !on; if (on) { render(); return; } commitTyped(); if (extras.game) { extras.endGame(); render(); } });
-  seen.hidden = prefs.shown === false;
   desktop.onAudio?.((packet) => { if (source?.kind === 'native') source.packet = packet; });
   addEventListener('arclight-resume', async () => {
     const need = currentNeed();
@@ -1156,7 +1161,8 @@ async function startDesktop() {
   });
   render();
   // Ami az indulás alatt érkezett (vészleállítás, kilépés), azt itt pótolja
-  const late = await desktop.prefs(); if (late.reset) setTimeout(panic, 1200); else if (late.quitting) quit();
+  const late = await desktop.prefs(); seen.hidden = late.shown === false; // csak most, amikor a változásokat már halljuk: különben beragadhatna a rejtett állapot
+  if (late.reset) setTimeout(panic, 1200); else if (late.quitting) quit();
 }
 // Vészleállítás: mindkét eszköz gyári állapotba kerül, aztán a program kilép
 const PANIC_KEYS = 'Ctrl + Alt + Shift + K';
@@ -1193,7 +1199,7 @@ function dim(step) {
   const p = profile();
   if (p.light === 'hw') { const old = Math.round(p.hw.brightness); p.hw.brightness = step < 0 ? Math.min(old, Math.max(1, old + step)) : Math.min(4, old + step); hwChanged(); return p.hw.brightness * 25; }
   const [o, k] = p.light === 'paint' ? [p, 'paintBright'] : [p.live, 'bright'];
-  return (o[k] = step < 0 ? Math.min(o[k], Math.max(10, o[k] - 15)) : Math.min(100, o[k] + 15)); // sötétítés sosem világosít
+  return (o[k] = step < 0 ? Math.min(o[k], Math.max(10, o[k] - 15)) : Math.min(200, o[k] + 15)); // sötétítés sosem világosít
 }
 const extras = createExtras({ dim, settleSource, headset: () => bluetooth.toggle(), toggleMic: () => toggleMic(), osd, state, persist, render, profile, switchProfile, stopSource, setDark, isDark: () => dark, native, ask, usageName: (u) => usageName(u, state.legend), hslHex: (...a) => rgbToHex(hsl(...a)) });
 // Mikrofon: némán a hozzá rendelt billentyű pirosan világít. Csak akkor kérdezi le, ha van ilyen billentyű.
@@ -1206,7 +1212,7 @@ async function toggleMic() {
 }
 setInterval(() => { if (native() && desktop.mic && micKeys().length) desktop.mic(0).then((v) => { mic = v; if (muted && v === 0) { muted = false; osd('mic', 'A mikrofon már nem néma', { tone: '#ffb020' }); toast('A mikrofonod már nem néma: másik mikrofon lett az alapértelmezett, vagy máshol visszakapcsolták.', true); } }).catch(() => {}); }, 2000);
 function headsetStatus() { const s = bluetooth.status(), el = $('headset-status'); el.hidden = !s; el.className = 'status on'; el.title = s?.name ?? ''; el.textContent = s ? `${s.name.length > 18 ? `${s.name.slice(0, 17)}…` : s.name}${s.battery === null ? '' : ` ${s.battery}%`}` : ''; }
-const bluetooth = createBluetooth({ state, persist, render, osd, ask, native, view: () => view, status: headsetStatus, changed: () => {}, toKeys: () => { view = 'keys'; render(); $('scroll').scrollTop = 0; }, pulse: () => { if (!dark) clicks = [...clicks.slice(-5), { kind: 'wave', at: performance.now() / 1000, tone: 0.5 }]; } });
+const bluetooth = createBluetooth({ state, persist, render, osd, ask, native, view: () => view, status: headsetStatus, changed: () => {}, toKeys: () => { view = 'keys'; render(); $('scroll').scrollTop = 0; }, pulse: (color) => { if (!dark) clicks = [...clicks.slice(-5), { kind: 'wave', at: performance.now() / 1000, tone: 0.5, color }]; } });
 const mouse = createMouse({ osd, state, persist, render, fail, input, profile, refreshSlots, ask, keyEditor, slotCode: (id) => (state.slots[id] === undefined ? null : slotCode(state.slots[id], state.signal)), smartEditor: extras.smartEditor, describe: (a) => describeAction(a, [], state.legend), hearing: () => !!source?.an, audioPicker });
 $('mouse').onclick = () => { stopRecording(); extras.endGame(); view = 'mouse'; render(); };
 navigator.getBattery?.().then((b) => { battery = b; }).catch(() => {});

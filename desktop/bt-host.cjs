@@ -9,7 +9,7 @@ const store = {
 };
 let bt = null, broken = null;
 try { bt = new Bluetooth(require('./bt.node'), { store, unified: Number(os.release().split('.')[2]) >= 22000, onCode: (code) => process.parentPort.postMessage({ code }), onStage: (stage) => process.parentPort.postMessage({ stage }) }); } catch (e) { broken = e.message; }
-const COMMANDS = new Set(['snapshot', 'search', 'connect', 'disconnect', 'pair', 'forget', 'calls', 'power', 'repair', 'diagnose', 'output', 'restore', 'pad', 'off']);
+const COMMANDS = new Set(['snapshot', 'search', 'connect', 'disconnect', 'pair', 'forget', 'calls', 'power', 'repair', 'diagnose', 'output', 'restore', 'pad', 'off', 'padColor']);
 process.parentPort.on('message', async ({ data: { id, cmd, args } }) => {
   if (cmd === 'cancel' || cmd === 'skip') { bt?.[cmd](); return; }
   if (cmd === 'abort') { bt?.abort(); return; } // kilépéskor: ne várjon tovább, csak kapcsoljon vissza mindent

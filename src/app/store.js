@@ -43,12 +43,12 @@ export function cleanProfile(p, trusted = false) {
   const paint = (src, ok) => Object.fromEntries(Object.entries(src ?? {}).filter(([id]) => /^\d{1,3}$/.test(id) && id < 170).map(([id, v]) => [id, ok(v)]).filter(([, v]) => v));
   d.paint = paint(p.paint, (v) => hex(v, null));
   d.paintBase = hex(p.paintBase, d.paintBase);
-  d.paintBright = num(p.paintBright, 0, 100, 100);
+  d.paintBright = num(p.paintBright, 0, 200, 100);
   const stops = Array.isArray(l.stops) ? l.stops.map((s) => hex(s, null)).filter(Boolean).slice(0, 8) : [];
-  d.live = { effect: Object.hasOwn(LIVE_EFFECTS, l.effect ?? '') ? l.effect : d.live.effect, stops: stops.length ? stops : d.live.stops, speed: num(l.speed, 0.1, 4, 1), scale: num(l.scale, 0.3, 3, 1), angle: num(l.angle, 0, 360, 20), bright: num(l.bright, 0, 100, 100), code: str(l.code, d.live.code, 2000), trusted: trusted && l.trusted !== false,
+  d.live = { effect: Object.hasOwn(LIVE_EFFECTS, l.effect ?? '') ? l.effect : d.live.effect, stops: stops.length ? stops : d.live.stops, speed: num(l.speed, 0.1, 4, 1), scale: num(l.scale, 0.3, 3, 1), angle: num(l.angle, 0, 360, 20), bright: num(l.bright, 0, 200, 100), code: str(l.code, d.live.code, 2000), trusted: trusted && l.trusted !== false,
     text: str(l.text, d.live.text, 80), second: str(l.second, 'none'), topColor: hex(l.topColor, '#ffffff'), rowF: str(l.rowF, 'none'), rowN: str(l.rowN, 'none'), rowColor: hex(l.rowColor, '#ffffff'), caps: l.caps === true, paintOver: l.paintOver === true };
   const m = p.mouse ?? {}, mw = m.hw ?? {}, three = (list, def) => def.map((x, i) => hex(list?.[i], x));
-  d.mouse = { light: ['sync', 'own', 'hw', 'off'].includes(m.light) ? m.light : 'sync', effect: Object.hasOwn(OWN_EFFECTS, m.effect) ? m.effect : 'spectrum', stops: three(m.stops, d.mouse.stops), zones: three(m.zones, d.mouse.zones), speed: num(m.speed, 0.2, 4, 1), bright: num(m.bright, 5, 100, 100),
+  d.mouse = { light: ['sync', 'own', 'hw', 'off'].includes(m.light) ? m.light : 'sync', effect: Object.hasOwn(OWN_EFFECTS, m.effect) ? m.effect : 'spectrum', stops: three(m.stops, d.mouse.stops), zones: three(m.zones, d.mouse.zones), speed: num(m.speed, 0.2, 4, 1), bright: num(m.bright, 5, 200, 100),
     hw: { mode: ['cycle', 'wave', 'breathing', 'mix', 'static'].includes(mw.mode) ? mw.mode : 'cycle', color: hex(mw.color, d.mouse.hw.color), period: num(mw.period, 1000, 20000, 5000), brightness: num(mw.brightness, 5, 100, 100), right: mw.right !== false } };
   d.keymap = paint(p.keymap, (a) => cleanAction(a, trusted));
   d.macros = (Array.isArray(p.macros) ? p.macros : []).slice(0, 100).map((m) => ({
@@ -64,7 +64,8 @@ const cleanSmart = (o) => Object.fromEntries(Object.entries(o ?? {}).filter(([i]
 function cleanExtras(raw) {
   const a = raw?.auto ?? {}, n = a.night ?? {}, s = raw?.sound ?? {}, t = raw?.stats ?? {};
   return {
-    pads: Object.fromEntries(Object.entries(raw?.pads ?? {}).filter(([k, v]) => /^[0-9a-f]{12}$/i.test(k) && v && typeof v === 'object').slice(0, 20).map(([k, v]) => [k, { name: str(v.name, 'Kontroller', 120), adapter: str(v.adapter, '', 20) }])),
+    padLight: raw?.padLight !== false,
+    pads: Object.fromEntries(Object.entries(raw?.pads ?? {}).filter(([k, v]) => /^[0-9a-f]{12}$/i.test(k) && v && typeof v === 'object').slice(0, 20).map(([k, v]) => [k, { name: str(v.name, 'Kontroller', 120), adapter: str(v.adapter, '', 20), no: num(v.no, 1, 20, 0) }])),
     auto: { rules: (Array.isArray(a.rules) ? a.rules : []).filter((r) => typeof r?.app === 'string' && typeof r?.profile === 'string'), upload: a.upload === true, sleep: num(a.sleep, 0, 120, 0), night: { on: n.on === true, from: time(n.from, '22:00'), to: time(n.to, '07:00'), level: num(n.level, 5, 100, 30) } },
     sound: { on: s.on === true, style: Object.hasOwn(SOUND_STYLES, s.style) ? s.style : 'thock', volume: num(s.volume, 5, 100, 50), release: s.release !== false },
     stats: { on: t.on === true, total: num(t.total, 0, Infinity, 0), keys: counts(t.keys), days: counts(t.days) },

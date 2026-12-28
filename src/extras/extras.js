@@ -112,7 +112,7 @@ export function createExtras(app) {
       case 'profile': if (state.profiles.some((p) => p.id === a.value)) app.switchProfile(a.value); else toast('Ez a profil már nem létezik.', true); break;
       case 'next': { const i = state.profiles.findIndex((p) => p.id === state.current); app.switchProfile(state.profiles[(i + 1) % state.profiles.length].id); break; }
       case 'dark': app.setDark(!app.isDark()); break;
-      case 'brighter': case 'dimmer': app.osd('light', 'Fényerő', { value: app.dim(a.do === 'brighter' ? 1 : -1) }); persist(); render(); break;
+      case 'brighter': case 'dimmer': { const v = app.dim(a.do === 'brighter' ? 1 : -1); app.osd('light', v > 100 ? `Overdrive ${v}%` : 'Fényerő', { value: v > 100 ? v - 100 : v }); } persist(); render(); break;
       case 'tank': case 'tank2': case 'boom': case 'duel': case 'air': case 'mines': case 'nuke': case 'huey': case 'jungle': case 'napalm': playScene(a.do); break;
       case 'headset': await app.headset(); break;
       case 'mic': await app.toggleMic(); break;

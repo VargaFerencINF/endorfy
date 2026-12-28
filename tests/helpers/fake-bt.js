@@ -19,6 +19,8 @@ export class FakeBt {
   // PS4-kontroller: ő hívja a gépet a PS gombra, de csak ha ez az utolsó gazdagépe, és a párosítás ép
   press(addr) { const d = this.devs.get(addr); if (d.host === 'pc' && d.paired && d.services & 8) d.live = true; }
   share(addr) { this.devs.get(addr).pairable = true; }
+  // A beviteli eszköz kicsit később jelenik meg, mint a kapcsolat
+  padColor(addr, rgb) { this.log.push(`color ${addr} ${rgb}`); const d = this.devs.get(addr); if (!d?.live || !(d.services & 8) || (d.slow = (d.slow ?? 1) - 1) >= 0) return 1168; d.color = rgb; return 0; }
   drop(addr) { this.log.push(`drop ${addr}`); this.devs.get(addr).live = false; return 0; }
   setDefault(id) { this.def = id; return 0; }
   pair(addr) { this.code = this.refuse.shift() ?? 0; const d = this.devs.get(addr); if (!this.code) { d.paired = true; d.services = 0; if (d.host) d.host = 'pc'; } return 0; }

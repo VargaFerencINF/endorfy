@@ -1,5 +1,12 @@
 # Változások
 
+## 3.6.0 (2026-12-28)
+
+- **Két PS4-kontroller egyszerre**: mindegyik állandó sorszámot és PlayStation-színt kap (kék, piros, zöld, rózsaszín) a listában, a képernyőn, a billentyűzeten, és ha legalább kettő csatlakozik, a fénysávján is.
+- **DPI**: amit kikapcsolsz vagy törölsz, azt a DPI gomb azonnal elfelejti. Magától mentődik, nem kell külön jóváhagyni, és az egér rögtön újratölti a listát.
+- **Overdrive**: az Élő effekt, a Festés és az egér fényereje 200%-ig húzható. A halványabb részek is erősen világítanak, a teljes színek fehérebbek és szemre fényesebbek.
+- **Az effektek kisképei újra látszanak**: indulás után a program néha rejtettnek hitte az ablakát, ezért nem rajzolta ki őket, és a billentyűzet rajza is megállt.
+
 ## 3.5.0 (2026-12-28)
 
 - **PS4-kontroller**: a Bluetooth oldalon egy gombbal hozzáadható, és ha nem csatlakozik, a „Javítás” egy menetben rendbe teszi. Nem kell kézzel elfelejteni és újra keresni.

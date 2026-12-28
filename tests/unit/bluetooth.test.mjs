@@ -103,3 +103,8 @@ test('PS4-kontroller: új felvétele, sikertelen első párosítás, megszakít�
   [b] = padMake({ host: 'ps4' }, { share: (_, x) => x.cancel() }); await assert.rejects(b.pad(P), /Megszakítva/);
   [b] = padMake({ host: 'ps4' }); await assert.rejects(b.pad(P), /Share és a PS gombot/); [b, f, stages] = padMake({ host: 'ps4' }, { ps: (_, x) => x.skip(), share: (x) => x.share(P) }); assert.ok((await b.pad(P)).connected);
 });
+test('két PS4-kontroller: a másodikat az első bontása nélkül veszi fel, és csak a kértet javítja', async () => {
+  const [b, f] = padMake({}, { ps: (x) => x.press(Q), share: (x) => x.share(Q) }), Q = 'b1b2c3d4e5f6'; f.press(P); f.add(Q, { name: 'Wireless Controller', cls: 0x2508, paired: false, known: true, services: 0, host: 'ps4' });
+  const d = await b.pad(Q); assert.equal(d.addr, Q); assert.ok(b.find(P).connected && b.find(Q).connected); assert.ok(!f.log.some((l) => l.includes(P)), 'az elsőhöz nem nyúlt');
+  assert.equal(await b.padColor(Q, 0x800000), false); assert.equal(await b.padColor(Q, 0x800000), true); assert.equal(f.devs.get(Q).color, 0x800000); await b.off(Q); assert.ok(b.find(P).connected);
+});

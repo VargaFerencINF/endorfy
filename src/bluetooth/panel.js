@@ -4,11 +4,13 @@ import { h, toast } from '../app/ui.js';
 const ICON = { gamepad: '<path d="M7.5 7h9A4.5 4.5 0 0 1 21 11.5l.6 4.6a2.3 2.3 0 0 1-4.2 1.5L16 15.5H8l-1.4 2.1a2.3 2.3 0 0 1-4.2-1.5L3 11.5A4.5 4.5 0 0 1 7.5 7zM8 9.5v4M6 11.5h4M15.5 10.5h.01M17.5 12.5h.01"/>', headset: '<path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="13.5" width="4.5" height="6.5" rx="2"/><rect x="16.5" y="13.5" width="4.5" height="6.5" rx="2"/>', speaker: '<rect x="6" y="3" width="12" height="18" rx="3"/><circle cx="12" cy="14.5" r="3"/><path d="M12 7.500h.01"/>', phone: '<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>', input: '<rect x="3" y="7" width="18" height="10" rx="2.5"/><path d="M7 11h.01M12 11h.01M17 11h.01M9 14h6"/>', other: '<path d="M8 8l8 8-4 4V4l4 4-8 8"/>' };
 ICON.audio = ICON.headset; ICON.computer = ICON.input;
 const glyph = (kind) => { const t = document.createElement('template'); t.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[kind] ?? ICON.other}</svg>`; return t.content.firstChild; };
+// A PlayStation játékosszínei: név, a képernyőn, a fénysávon, a billentyűzeten
+const PLAYERS = [['kék', '#4d86ff', 0x000080, [40, 90, 255]], ['piros', '#ff5a5a', 0x800000, [255, 40, 40]], ['zöld', '#3ddc84', 0x008000, [40, 255, 90]], ['rózsaszín', '#ff7ad9', 0x600060, [255, 60, 200]]];
 const AUDIO = ['headset', 'speaker', 'audio'], LOW = 20;
 
 export function createBluetooth(app) {
   const { state, persist, render, osd, pulse } = app, fav = state.headset;
-  let snap = null, found = null, busy = null, failed = '', missing = '', wasMain = true, queued = false, stage = '', padsOn = null, checks = null, polling = false, asked = 0, tries = 0, nextTry = 0, leaving = false, dropped = false, wasReady = false, readyAt = 0, auto = false, code = '', warned = false, seconds = 0;
+  let snap = null, found = null, busy = null, failed = '', missing = '', wasMain = true, queued = false, stage = '', padsOn = null, lighting = false, lightNote = '', pairedAt = -1e9, checks = null, polling = false, asked = 0, tries = 0, nextTry = 0, leaving = false, dropped = false, wasReady = false, readyAt = 0, auto = false, code = '', warned = false, seconds = 0;
   const ready = () => !!window.desktop?.bt && app.native(), visible = () => app.view() === 'bluetooth';
   const call = async (cmd, ...args) => { const r = await window.desktop.bt(cmd, args); if (r.error) { const e = new Error(r.error); e.code = r.code; throw e; } return r.value; };
   const mine = () => snap?.devices.find((d) => d.addr === fav.addr) ?? null;
@@ -32,15 +34,36 @@ export function createBluetooth(app) {
     const pads = next.devices.filter((d) => d.kind === 'gamepad'), now = new Map(pads.map((d) => [d.addr, d.connected]));
     for (const d of pads) {
       const was = padsOn?.get(d.addr);
-      if (padsOn && d.connected && !was) { osd('gamepad', d.name, { text: 'Kontroller csatlakoztatva' }); pulse(); } else if (was && !d.connected) osd('gamepad', d.name, { text: 'Kontroller kikapcsolva' });
-      if (d.connected && d.paired && next.adapter && state.pads[d.addr]?.adapter !== next.adapter.address) { state.pads[d.addr] = { name: d.name, adapter: next.adapter.address }; persist(); }
+      // Mindegyik állandó sorszámot kap: a nevük egyforma, csak erről ismerhetők meg
+      if (!state.pads[d.addr]?.no) { const taken = new Set(Object.values(state.pads).map((x) => x.no)); let no = 1; while (taken.has(no)) no++; state.pads[d.addr] = { adapter: '', ...state.pads[d.addr], name: d.name, no }; persist(); }
+      if (padsOn && d.connected && !was) { osd('gamepad', padName(d), { text: 'Kontroller csatlakoztatva', tone: player(d.addr)[1] }); pulse(player(d.addr)[3]); } else if (was && !d.connected) {
+        lit.delete(d.addr); osd('gamepad', padName(d), { text: 'Kontroller kikapcsolva', tone: player(d.addr)[1] });
+        if (!offs.delete(d.addr) && performance.now() - pairedAt < 60000 && pads.some((x) => x.connected && x.addr !== d.addr)) toast(`A(z) ${padName(d)} leszakadt, amikor a másik csatlakozott. Nyomd meg rajta a PS gombot. Ha ez ismétlődik, a Bluetooth-adapter gyenge a kettőhöz: tedd másik USB-portba, a géphez közel.`, true);
+      }
+      if (d.connected && d.paired && next.adapter && state.pads[d.addr]?.adapter !== next.adapter.address) { state.pads[d.addr] = { ...state.pads[d.addr], name: d.name, adapter: next.adapter.address }; persist(); }
     }
-    padsOn = now;
+    padsOn = now; light(pads.filter((d) => d.connected && d.paired && d.hid));
+  }
+  const unlit = () => { const on = [...(padsOn ?? [])].filter(([, v]) => v).map(([a]) => a); return state.padLight && on.length > 1 && on.some((a) => !lit.has(a) || (lit.get(a).rgb < 0 && lit.get(a).tries < 8)); };
+  const lit = new Map(), offs = new Set(); // melyik milyen színt kapott már; melyiket kapcsoltad ki te
+  const player = (addr) => PLAYERS[((state.pads[addr]?.no || 1) - 1) % PLAYERS.length], padName = (d) => `${state.pads[d.addr]?.no || 1}. ${d.name}`;
+  // Két vagy több kontrollernél mindegyik fénysávja a saját színét kapja. Egyetlen kontrollerhez nem nyúl.
+  async function light(on) {
+    if (lighting || !state.padLight || on.length < 2) return;
+    const clash = new Set(on.map((d) => player(d.addr)[2])).size < on.length; // négynél több ismert kontrollernél két élő is kaphatna egyforma színt
+    lighting = true;
+    try {
+      for (const [i, d] of on.entries()) {
+        const rgb = clash ? PLAYERS[i % PLAYERS.length][2] : player(d.addr)[2], was = lit.get(d.addr) ?? { rgb: -1, tries: 0 }; if (was.rgb === rgb || was.tries >= 8) continue;
+        const done = await call('padColor', d.addr, rgb).catch(() => false); lightNote = done === 'ds4windows' ? 'A fénysávot most a DS4Windows állítja, ott választhatsz neki színt.' : '';
+        lit.set(d.addr, done === true ? { rgb, tries: 0 } : { rgb: -1, tries: typeof done === 'string' ? was.tries : was.tries + 1 }); // a beviteli eszköz csak pár másodperccel a kapcsolat után jelenik meg
+      }
+    } finally { lighting = false; }
   }
   async function pad(d) {
-    stage = ''; setTimeout(() => { const el = document.querySelector('.guide'); if (el) document.getElementById('scroll').scrollTop = 0; el?.scrollIntoView({ block: 'nearest' }); }, 60); // az útmutató az oldal tetején jelenik meg
+    stage = ''; pairedAt = performance.now(); setTimeout(() => { const el = document.querySelector('.guide'); if (el) document.getElementById('scroll').scrollTop = 0; el?.scrollIntoView({ block: 'nearest' }); }, 60); // az útmutató az oldal tetején jelenik meg
     const done = await run(d?.addr ?? '', 'Kontroller csatlakoztatása', () => call('pad', d?.addr ?? '', state.pads[d?.addr]?.adapter ?? '').catch((e) => { if (e.message === 'Megszakítva.') return null; throw e; })); stage = '';
-    if (done) { state.pads[done.addr] = { name: done.name, adapter: done.adapter }; persist(); toast(`${done.name} csatlakoztatva. Legközelebb elég a PS gombot megnyomni.`); }
+    if (done) { state.pads[done.addr] = { ...state.pads[done.addr], name: done.name, adapter: done.adapter }; persist(); toast(`${padName(done)} csatlakoztatva. Legközelebb elég a PS gombot megnyomni.`); }
     redraw();
   }
   const STAGES = {
@@ -69,7 +92,7 @@ export function createBluetooth(app) {
   }
   window.desktop?.onBtStage?.((s) => { stage = String(s); redraw(); });
   window.desktop?.onBtCode?.((c) => { code = String(c); redraw(); });
-  setInterval(() => { if (ready() && !busy && (visible() || fav.addr || Object.keys(state.pads).length) && performance.now() - asked > (visible() ? 3000 : 8000)) refresh(); }, 1000);
+  setInterval(() => { if (ready() && !busy && (visible() || fav.addr || Object.keys(state.pads).length) && performance.now() - asked > (visible() || unlit() ? 3000 : 8000)) refresh(); }, 1000);
 
   async function connect(d, quiet = false, makeDefault = true) {
     if (quiet) { if (busy) return; busy = { addr: d.addr, text: 'Visszacsatlakozás', quiet: true }; redraw(); try { await call('connect', d.addr, { gentle: true, makeDefault }); } catch { /* a következő próba jön, vagy feladja */ } finally { busy = null; await refresh(true); } if (queued) { queued = false; if (!mine()?.ready || !mine().main) await toggle(); } return; } // közben megnyomtad a gombot
@@ -107,6 +130,7 @@ export function createBluetooth(app) {
   async function forget(d) {
     if (!await app.ask({ title: `Elfelejted ezt: ${d.name}?`, text: 'A párosítás törlődik. Később újra megkeresheted és párosíthatod.', ok: 'Elfelejtés' })) return;
     if (!await run(d.addr, 'Eltávolítás', () => call('forget', d.addr))) return;
+    if (state.pads[d.addr]) { delete state.pads[d.addr]; lit.delete(d.addr); persist(); }
     if (fav.addr === d.addr) { fresh(''); Object.assign(fav, { addr: '', name: '', keep: false }); persist(); app.changed(); } redraw();
   }
   async function diagnose() { checks = null; checks = await run('', 'Vizsgálat', () => call('diagnose', fav.addr)) ?? null; redraw(); }
@@ -123,9 +147,9 @@ export function createBluetooth(app) {
     const working = busy?.addr === d.addr, audio = AUDIO.includes(d.kind), star = d.addr === fav.addr;
     const game = d.kind === 'gamepad', other = game && snap?.adapter && state.pads[d.addr]?.adapter && state.pads[d.addr].adapter !== snap.adapter.address;
     const meta = working ? `${busy.text}…` : fresh ? 'Párosítható' : game && !d.connected ? (!d.paired || !d.hid ? 'Hibásan van párosítva, ezért nem csatlakozik' : other ? 'Másik Bluetooth-adapterhez volt párosítva' : 'Kapcsold be a PS gombbal') : [d.ready ? (d.main ? 'Csatlakoztatva, itt szól a hang' : 'Csatlakoztatva') : d.connected ? 'Csatlakoztatva' : 'Nincs csatlakoztatva', d.battery !== null && `${d.battery}%`].filter(Boolean).join(' · ');
-    return h('div', { class: `device${d.ready || d.connected ? ' live' : ''}`, role: 'group', 'aria-label': d.name }, glyph(d.kind), h('div', { class: 'who' }, h('b', {}, d.name), h('span', { class: working ? 'work' : '' }, meta)),
+    return h('div', { class: `device${d.ready || d.connected ? ' live' : ''}`, role: 'group', 'aria-label': game && state.pads[d.addr] ? padName(d) : d.name }, glyph(d.kind), h('div', { class: 'who' }, h('b', {}, game && state.pads[d.addr] ? [h('i', { class: 'player', style: `background:${player(d.addr)[1]}`, role: 'img', 'aria-label': player(d.addr)[0] }), padName(d)] : d.name), h('span', { class: working ? 'work' : '' }, meta)),
       h('div', { class: 'row' }, fresh ? h('button', { class: 'cap strong', disabled: !!busy, onclick: () => (game ? pad(d) : pair(d)) }, 'Párosítás') : [
-        game && (d.connected ? h('button', { class: 'cap', disabled: !!busy, onclick: () => run(d.addr, 'Kikapcsolás', () => call('off', d.addr)) }, 'Kikapcsolás') : h('button', { class: `cap${d.paired && d.hid && !other ? '' : ' strong'}`, disabled: !!busy, onclick: () => pad(d) }, 'Javítás')),
+        game && (d.connected ? h('button', { class: 'cap', disabled: !!busy, onclick: () => { offs.add(d.addr); run(d.addr, 'Kikapcsolás', () => call('off', d.addr)); } }, 'Kikapcsolás') : h('button', { class: `cap${d.paired && d.hid && !other ? '' : ' strong'}`, disabled: !!busy, onclick: () => pad(d) }, 'Javítás')),
         audio && !star && h('button', { class: 'quiet', disabled: !!busy, onclick: () => choose(d) }, 'Ez az enyém'), h('button', { class: 'quiet', disabled: !!busy, onclick: () => forget(d) }, 'Elfelejtés'),
         audio && (d.ready ? h('button', { class: 'cap', disabled: !!busy, onclick: () => disconnect(d) }, 'Leválasztás') : h('button', { class: 'cap strong', disabled: !!busy, onclick: () => connect(d) }, 'Csatlakozás'))]));
   }
@@ -142,8 +166,10 @@ export function createBluetooth(app) {
           code && h('p', { role: 'alert' }, 'Írd be ezt az új billentyűzeten, majd nyomj Entert: ', h('b', { class: 'code' }, code)),
           found?.length > 0 && h('div', { class: 'device-list' }, found.map((x) => row(x, true))), found && !found.length && !searching && h('p', {}, 'Nem találtam új eszközt. Ellenőrizd, hogy párosítás módban van-e, és próbáld újra.'),
           h('button', { class: 'cap strong', disabled: !!busy, onclick: search }, searching ? ['Keresés… ', h('span', { id: 'bt-left' }, String(seconds))] : 'Keresés')),
-        h('div', { class: 'card stack' }, h('h2', {}, 'PS4-kontroller'), h('p', { class: 'soft' }, 'Végigvezet a párosításon, és a gép felől építi fel a kapcsolatot. Így utána elég a PS gombot megnyomni. A Windows „Eszköz hozzáadása” értesítésére ne kattints: attól lesz hibás a párosítás.'), h('button', { class: 'cap', disabled: !!busy, onclick: () => pad(null) }, 'Kontroller hozzáadása'),
-          h('p', { class: 'soft' }, 'A kontroller csak az utolsó gépét jegyzi meg. Ha közben PS4-hez csatlakoztattad, a „Javítás” gomb hozza vissza.'))),
+        h('div', { class: 'card stack' }, h('h2', {}, 'PS4-kontrollerek'), h('p', { class: 'soft' }, 'Végigvezet a párosításon, és a gép felől építi fel a kapcsolatot. Így utána elég a PS gombot megnyomni. A Windows „Eszköz hozzáadása” értesítésére ne kattints: attól lesz hibás a párosítás.'), h('button', { class: 'cap', disabled: !!busy, onclick: () => pad(null) }, 'Kontroller hozzáadása'),
+          h('p', { class: 'soft' }, 'A kontroller csak az utolsó gépét jegyzi meg. Ha közben PS4-hez csatlakoztattad, a „Javítás” gomb hozza vissza. A másodikat ugyanígy add hozzá, amíg az első be van kapcsolva.'),
+          h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: state.padLight, onchange: (e) => { state.padLight = e.target.checked; lit.clear(); persist(); if (snap) padNews(snap); render(); } }), 'Két kontrollernél külön színnel világítson a fénysáv'),
+          h('p', { class: 'soft' }, lightNote || 'Az 1. kék, a 2. piros, a 3. zöld, a 4. rózsaszín. Ettől a kontroller bővített módra vált. Ha egy régebbi játék emiatt nem látja, kapcsold ki ezt, és kapcsold ki-be a kontrollert.'))),
       h('div', { class: 'stack wide' },
         h('div', { class: 'card stack' }, h('h2', {}, fav.addr ? fav.name : 'A fejhallgatód'),
           !fav.addr ? h('p', { class: 'soft' }, 'Válaszd ki az eszközeid közül az „Ez az enyém” gombbal. Utána egyetlen billentyűvel csatlakoztathatod.') : [

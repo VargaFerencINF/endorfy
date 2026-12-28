@@ -167,11 +167,13 @@ class Bluetooth {
       this.onStage('ps'); const back = await this.#padUntil(() => live(addr), 15000); this.#stop();
       if (back) { this.log('Magától visszajött'); return { ...back, adapter: mine }; }
     }
+    // Ha közben másik kontroller is játszik, ritkábban és rövidebben keres, mert a keresés lefoglalja a rádiót
+    const busy = () => this.list().devices.some((x) => x.kind === 'gamepad' && x.connected);
     this.skipped = false;
     if (d) { const code = this.api.remove(addr) >>> 0; this.log(`Hibás párosítás törlése: ${code}`); await this.sleep(800); }
     for (let round = 0; round < 3; round++) {
       this.onStage('share'); let found = null;
-      for (const end = this.now() + 90000; !found && this.now() < end; await this.sleep(300)) { this.#stop(); found = this.list(3).devices.find((x) => !x.paired && x.kind === 'gamepad' && (!addr || x.addr === addr)); }
+      for (const end = this.now() + 90000; !found && this.now() < end; await this.sleep(busy() ? 1500 : 300)) { this.#stop(); found = this.list(busy() ? 2 : 3).devices.find((x) => !x.paired && x.kind === 'gamepad' && (!addr || x.addr === addr)); }
       if (!found) throw new BtError('silent', 'Nem találtam párosítás módban lévő kontrollert. Tartsd nyomva egyszerre a Share és a PS gombot, amíg a fénysávja gyorsan, duplán nem villog. Ha a közelben van a PS4, áramtalanítsd, mert magához kapcsolhatja.');
       this.onStage('pair'); this.log(`Megvan: ${found.name}`);
       const code = await this.#pairOnce(found.addr); this.log(`Párosítás a gépről: ${code}`); this.#stop();
@@ -181,6 +183,8 @@ class Bluetooth {
     }
     throw new BtError('pair', 'A kontroller háromszor sem épített fel kapcsolatot. Kapcsold ki (a PS gomb 10 másodperces nyomva tartásával), vidd közelebb, és próbáld újra. Ha így sem megy, a gép Bluetooth-adaptere nem bírja jól a kontrollert: egy külön USB-s adapter szokott segíteni.');
   }); }
+  // A fénysáv színe. Hamis, ha a kontroller beviteli eszköze még nem jelent meg, vagy más program fogja
+  padColor(addr, rgb) { return this.one(async () => { const code = this.api.padColor(addr, rgb) >>> 0; this.log(`Fénysáv ${addr.slice(-4)}: ${code || 'rendben'}`); return code === 0; }); }
   off(addr) { return this.one(async () => { this.need(); const code = this.api.drop(addr) >>> 0; this.log(`Kikapcsolás: ${code}`); if (code && code !== 1167) throw new BtError('off', `Nem sikerült kikapcsolni (${code}). Tartsd nyomva a PS gombot 10 másodpercig.`); await this.until(addr, (x) => !x.connected, 5000); return true; }); }
   forget(addr) { return this.one(async () => { const code = this.api.remove(addr) >>> 0, kept = this.store.read(); if (!code || code === 1168) { delete kept[addr]; this.store.write(kept); } this.log(`Elfelejtés: ${code}`); if (code && code !== 1168) throw new BtError('remove', `Nem sikerült eltávolítani (${code}).`); return true; }); }
   // Csak zene: kihangosító nélkül a Windows nem tud a rossz minőségű „telefonos” hangra váltani

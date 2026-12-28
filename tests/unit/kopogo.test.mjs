@@ -238,3 +238,10 @@ test('Tanklövés 2: a történet pontos, a mozgás folyamatos', () => {
   const blue = (t) => part(t, 0.8, 1).filter(([r, , b]) => b > 110 && b > r * 1.4).length; assert.ok(blue(3) >= 4, 'az ellenfél látszik'); assert.equal(blue(11), 0, 'kiégett');
   let jump = 0; for (let t = 0.6; t < 2.4; t += 0.033) { const a = frame('tank2', t), b = frame('tank2', t + 0.033); jump = Math.max(jump, ...a.map((c, i) => Math.abs(Math.max(...c) - Math.max(...b[i])))); } assert.ok(jump < 215, `ugrás: ${jump}`);
 });
+import { boost } from '../../src/lights/color.js';
+test('overdrive: 100%-ig változatlan, fölötte fényesebb, de sosem lép ki, és a fekete fekete marad', () => {
+  assert.deepEqual(boost([200, 100, 0], 0.5), [100, 50, 0]); assert.deepEqual(boost([200, 100, 0], 1), [200, 100, 0]); assert.deepEqual(boost([0, 0, 0], 2), [0, 0, 0]);
+  const sum = (c) => c[0] + c[1] + c[2];
+  for (const c of [[255, 0, 0], [20, 60, 10], [255, 255, 255], [0, 80, 255], [3, 1, 0]]) { let last = sum(c); for (let k = 1.05; k < 2.01; k += 0.05) { const b = boost(c, k); assert.ok(b.every((v) => v >= 0 && v <= 255)); assert.ok(sum(b) >= last - 1e-9, `${c} ${k}`); last = sum(b); assert.equal(b.indexOf(Math.max(...b)), c.indexOf(Math.max(...c))); } }
+  assert.ok(sum(boost([20, 60, 10], 2)) > 1.8 * 90);
+});

@@ -32,7 +32,7 @@ for (const f of ['main.cjs', 'preload.cjs', 'win32.cjs', 'games.cjs', 'updater.c
 await cp(path.join(assets, 'icon.png'), path.join(appDir, 'icon.png'));
 await writeFile(path.join(appDir, 'package.json'), JSON.stringify({ name: 'arclight', productName: 'Arclight', version, main: 'main.cjs' }));
 run('x86_64-w64-mingw32-gcc', ['-shared', '-O2', '-s', '-Wall', '-Wextra', '-o', path.join(appDir, 'win32.node'), path.join(here, 'win32.c'), '-luser32', '-lole32', '-loleaut32', '-luuid']);
-run('x86_64-w64-mingw32-gcc', ['-shared', '-O2', '-s', '-Wall', '-Wextra', '-o', path.join(appDir, 'bt.node'), path.join(here, 'bt.c'), '-lole32', '-loleaut32', '-luuid', '-lcfgmgr32', '-ladvapi32', '-lbluetoothapis', '-lbthprops']);
+run('x86_64-w64-mingw32-gcc', ['-shared', '-O2', '-s', '-Wall', '-Wextra', '-o', path.join(appDir, 'bt.node'), path.join(here, 'bt.c'), '-lole32', '-loleaut32', '-luuid', '-lcfgmgr32', '-ladvapi32', '-lbluetoothapis', '-lbthprops', '-lhid']);
 
 // Név, verzió és ikon az exébe
 const exe = ResEdit.NtExecutable.from(await readFile(path.join(out, 'electron.exe'))), res = ResEdit.NtExecutableResource.from(exe);

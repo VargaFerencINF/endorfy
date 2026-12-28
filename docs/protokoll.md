@@ -84,3 +84,9 @@ A `8071` 5-ös funkciója csak azt mondja meg, hogy *valamilyen* program vezére
 # PS4-kontroller Bluetoothon
 
 A kontroller hívja a gépet a PS gombra, a gép nem tudja őt hívni, és csak az utolsó gazdagépét jegyzi meg. Kétféleképp kerülhet a Windowsba: ha párosítás módban (Share + PS) a gép hívja, a párosítás tartós; ha a kontroller kezdeményezi, és a felhasználó az „Eszköz hozzáadása” értesítést fogadja el, a bejegyzés hibás, és később nem csatlakozik (forrás: DS4Windows dokumentáció, „Bluetooth connection issues”). A `pad` művelet ezért: beragadt kapcsolat bontása (`IOCTL_BTH_DISCONNECT_DEVICE`), várakozás a PS gombra, és ha nem jön vissza, a régi bejegyzés törlése, keresés, párosítás a gép felől, majd a HID szolgáltatás bekapcsolása. Félkész bejegyzést nem hagy hátra.
+
+A fénysáv színe a 0x11 (PS4) és a 0x31 (PS5) kimeneti csomaggal állítható, a végén CRC-32-vel (kezdő bájt: 0xA2); a felépítés forrása a Linux `hid-playstation` meghajtója. Ettől a kontroller kikapcsolásig bővített módba vált, amit a régebbi DirectInput-játékok nem értenek (forrás: SDL, `SDL_HINT_JOYSTICK_ENHANCED_REPORTS`). Ezért csak akkor küldjük, ha legalább két kontroller csatlakozik, és ki is kapcsolható.
+
+# Az egér DPI-listájának életbe léptetése
+
+Az egér a működő memóriájából dolgozik. A tárolt profil átírása után ugyanannak a profilnak a kiválasztása nem biztos, hogy újratölti, ezért mentés után egy pillanatra szoftveres módba (2), majd vissza (1) váltunk.

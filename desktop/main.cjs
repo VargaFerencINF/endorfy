@@ -110,7 +110,7 @@ function createWindow(hidden) {
   });
   win.removeMenu();
   if (max) win.once('show', () => win.maximize());
-  for (const e of ['show', 'restore', 'hide', 'minimize']) win.on(e, () => send('shown', win.isVisible() && !win.isMinimized()));
+  for (const [e, on] of [['show', true], ['restore', true], ['maximize', true], ['focus', true], ['hide', false], ['minimize', false]]) win.on(e, () => send('shown', on)); // az esemény pillanatában az isVisible még a régit mondhatja
   for (const e of ['resize', 'move', 'maximize', 'unmaximize']) win.on(e, keepBounds);
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
@@ -389,6 +389,11 @@ handle('bt', ({ cmd, args }) => {
   if (cmd === 'cancel' || cmd === 'skip') { btHost?.postMessage({ cmd }); return { value: true }; }
   const list = Array.isArray(args) ? args : []; // az első paraméter eszközcím, idő, kapcsoló vagy végpont; más nem jut tovább
   if (['connect', 'disconnect', 'pair', 'forget', 'calls', 'repair', 'off'].includes(cmd) && !/^[0-9a-f]{12}$/i.test(list[0])) return { error: 'Hibás eszközcím.' };
+  if (cmd === 'padColor') {
+    if (!/^[0-9a-f]{12}$/i.test(list[0]) || !Number.isInteger(list[1])) return { error: 'Hibás szín.' };
+    if (safe) return { value: 'safe' };
+    if (win32?.processes().some((n) => n.toLowerCase() === 'ds4windows.exe')) return { value: 'ds4windows' }; // ő maga kezeli a fénysávot
+  }
   if (cmd === 'pad' && list[0] && !/^[0-9a-f]{12}$/i.test(list[0])) return { error: 'Hibás eszközcím.' };
   return btCall(String(cmd), list.slice(0, 2));
 });

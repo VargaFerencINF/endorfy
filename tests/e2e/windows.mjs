@@ -134,10 +134,14 @@ tankGame.kill(); await until('a játék után a fények visszaállnak', () => pa
 await click('World of Tanks kikapcsolása');
 await click('Counter-Strike 2 kikapcsolása'); await until('kikapcsoláskor eltűnik a beállítófájl', () => !existsSync(path.join(cfg, 'gamestate_integration_kopogo.cfg')));
 
+// A látható ablakban a kisképek és a billentyűzet rajza is él
+await page.getByRole('button', { name: 'Fények', exact: true }).click(); await page.getByRole('button', { name: 'Beépített effekt', exact: true }).click();
+await until('a kisképek kirajzolódtak', () => page.evaluate(() => { const c = [...document.querySelectorAll('#panel canvas')].filter((x) => { const r = x.getBoundingClientRect(); return r.top < innerHeight && r.bottom > 0; }); return c.length > 3 && c.every((x) => x.getContext('2d').getImageData(0, 0, x.width, x.height).data.some((v) => v)); }));
+
 // Bluetooth-modul: betöltődik a külön folyamatában, adapter nélkül is értelmesen válaszol; a hangkimenet és a mikrofon valóban vált
 const bt = (cmd, ...args) => page.evaluate(([c, a]) => desktop.bt(c, a), [cmd, args]);
 const snap = await bt('snapshot'); console.log('bluetooth:', JSON.stringify(snap).slice(0, 300)); assert.ok(!snap.error, snap.error); assert.ok([0, 1, 2, 3].includes(snap.value.power), `rádió: ${snap.value.power}`);
-if (!snap.value.adapter) { assert.match((await bt('search', 1)).error, /adapter/); assert.match((await bt('pad', '', '')).error, /adapter/); assert.match((await bt('off', 'x')).error, /Hibás/); assert.equal((await bt('diagnose', '')).value[0].state, 'bad'); }
+if (!snap.value.adapter) { assert.match((await bt('search', 1)).error, /adapter/); assert.match((await bt('pad', '', '')).error, /adapter/); assert.match((await bt('off', 'x')).error, /Hibás/); assert.equal((await bt('padColor', 'a1b2c3d4e5f6', 128)).value, false, 'nincs ilyen kontroller'); assert.match((await bt('padColor', 'a1b2c3d4e5f6', 'x')).error, /Hibás/); assert.equal((await bt('diagnose', '')).value[0].state, 'bad'); }
 assert.equal((await bt('restore')).value, true, 'nincs mit visszakapcsolni'); assert.match((await bt('connect', 'x;y')).error, /Hibás/); assert.match((await bt('constructor')).error, /Ismeretlen/); console.log('ok: a Bluetooth-modul él');
 if (outputs.length > 1) {
   const main = async () => (await page.evaluate(() => desktop.outputs())).find((o) => o.main).id, first = await main(), other = outputs.find((o) => o.id !== first).id;

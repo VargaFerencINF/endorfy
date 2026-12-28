@@ -16,6 +16,7 @@
 #define FILE_DEVICE_BLUETOOTH 0x41
 #endif
 #include <bluetoothapis.h>
+#include <hidsdi.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -266,6 +267,49 @@ static napi_value bt_default(napi_env env, napi_callback_info info) {
   return number(env, (uint32_t)hr);
 }
 
+/* ---------- PlayStation-kontroller fénysávja ---------- */
+// A csomagok felépítése a Linux hid-playstation meghajtójából való. A végükön CRC-32 van, a 0xA2 fejléccel együtt számolva.
+static uint32_t crc32(const BYTE *b, int n) {
+  uint32_t c = 0xffffffff; const BYTE head = 0xa2;
+  for (int i = -1; i < n; i++) { c ^= i < 0 ? head : b[i]; for (int j = 0; j < 8; j++) c = c & 1 ? (c >> 1) ^ 0xedb88320 : c >> 1; }
+  return ~c;
+}
+static DWORD pad_send(HANDLE h, BYTE *b, int size) {
+  uint32_t c = crc32(b, 74); for (int i = 0; i < 4; i++) b[74 + i] = (BYTE)(c >> (8 * i));
+  OVERLAPPED o; ZeroMemory(&o, sizeof o); o.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL); DWORD n = 0, code = 0;
+  if (!WriteFile(h, b, (DWORD)size, NULL, &o)) code = GetLastError();
+  if (code == ERROR_IO_PENDING) { code = 0; if (WaitForSingleObject(o.hEvent, 1000) != WAIT_OBJECT_0) { CancelIoEx(h, &o); code = ERROR_TIMEOUT; } if (!GetOverlappedResult(h, &o, &n, TRUE) && !code) code = GetLastError(); }
+  CloseHandle(o.hEvent);
+  if (code && HidD_SetOutputReport(h, b, 78)) code = 0; // némelyik illesztőprogram csak így fogadja
+  return code;
+}
+// Cím szerint keresi meg a kontrollert (Bluetoothon a sorozatszáma a címe), és beállítja a színét
+static napi_value bt_padcolor(napi_env env, napi_callback_info info) {
+  wchar_t address[32]; uint32_t rgb = 0; args(env, info, address, 32, &rgb, NULL);
+  GUID hid; HidD_GetHidGuid(&hid); ULONG size = 0; DWORD code = ERROR_NOT_FOUND;
+  if (CM_Get_Device_Interface_List_SizeW(&size, &hid, NULL, CM_GET_DEVICE_INTERFACE_LIST_PRESENT) != CR_SUCCESS || size < 2) return number(env, code);
+  wchar_t *list = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, (size + 1) * sizeof(wchar_t)); if (!list) return number(env, ERROR_OUTOFMEMORY);
+  if (CM_Get_Device_Interface_ListW(&hid, NULL, list, size, CM_GET_DEVICE_INTERFACE_LIST_PRESENT) == CR_SUCCESS) for (wchar_t *p = list; *p; p += lstrlenW(p) + 1) {
+    HANDLE h = CreateFileW(p, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL); if (h == INVALID_HANDLE_VALUE) continue;
+    HIDD_ATTRIBUTES a; ZeroMemory(&a, sizeof a); a.Size = sizeof a; wchar_t serial[128] = L"", plain[32] = L""; int n = 0; PHIDP_PREPARSED_DATA pre = NULL; HIDP_CAPS caps; ZeroMemory(&caps, sizeof caps);
+    bool ours = HidD_GetAttributes(h, &a) && a.VendorID == 0x054c && HidD_GetSerialNumberString(h, serial, sizeof serial - 2);
+    if (ours && HidD_GetPreparsedData(h, &pre)) { HidP_GetCaps(pre, &caps); HidD_FreePreparsedData(pre); }
+    CloseHandle(h);
+    for (wchar_t *s = serial; *s && n < 31; s++) if (*s != L':' && *s != L'-') plain[n++] = *s;
+    if (!ours || _wcsicmp(plain, address)) continue;
+    h = CreateFileW(p, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
+    if (h == INVALID_HANDLE_VALUE) { code = GetLastError(); continue; }
+    BYTE b[1024]; ZeroMemory(b, sizeof b); int length = caps.OutputReportByteLength > 78 && caps.OutputReportByteLength <= 1024 ? caps.OutputReportByteLength : 78; BYTE r = (BYTE)(rgb >> 16), g = (BYTE)(rgb >> 8), bl = (BYTE)rgb;
+    if (a.ProductID == 0x0ce6 || a.ProductID == 0x0df2) { // PS5: előbb a saját induló fényét kell lekapcsolni
+      b[0] = 0x31; b[2] = 0x10; b[3 + 38] = 0x02; b[3 + 41] = 0x02; code = pad_send(h, b, length);
+      ZeroMemory(b, sizeof b); b[0] = 0x31; b[1] = 0x10; b[2] = 0x10; b[4] = 0x04; b[3 + 44] = r; b[3 + 45] = g; b[3 + 46] = bl; if (!code) code = pad_send(h, b, length);
+    } else { b[0] = 0x11; b[1] = 0xc4; b[3] = 0x02; b[8] = r; b[9] = g; b[10] = bl; code = pad_send(h, b, length); }
+    CloseHandle(h); break;
+  }
+  HeapFree(GetProcessHeap(), 0, list);
+  return number(env, code);
+}
+
 /* ---------- Windows-szolgáltatások és a rádió kapcsolója ---------- */
 static napi_value bt_winservice(napi_env env, napi_callback_info info) {
   wchar_t name[128]; args(env, info, name, 128, NULL, NULL); SERVICE_STATUS st; DWORD out = 0; ZeroMemory(&st, sizeof st);
@@ -316,7 +360,7 @@ __declspec(dllexport) napi_value napi_register_module_v1(napi_env env, napi_valu
   HMODULE host = GetModuleHandleW(NULL);
   LOAD(get_cb_info, "napi_get_cb_info"); LOAD(get_uint32, "napi_get_value_uint32"); LOAD(get_string, "napi_get_value_string_utf16");
   LOAD(make_uint32, "napi_create_uint32"); LOAD(make_string, "napi_create_string_utf16"); LOAD(make_function, "napi_create_function"); LOAD(set_named, "napi_set_named_property");
-  const struct { const char *name; napi_callback fn; } list[] = { { "radio", bt_radio }, { "devices", bt_devices }, { "pair", bt_pair }, { "pairState", bt_pair_state }, { "service", bt_service }, { "remove", bt_remove }, { "drop", bt_drop }, { "nodes", bt_nodes }, { "endpoints", bt_endpoints }, { "link", bt_link }, { "setDefault", bt_default }, { "winService", bt_winservice }, { "power", bt_power } };
+  const struct { const char *name; napi_callback fn; } list[] = { { "radio", bt_radio }, { "devices", bt_devices }, { "pair", bt_pair }, { "pairState", bt_pair_state }, { "service", bt_service }, { "remove", bt_remove }, { "drop", bt_drop }, { "padColor", bt_padcolor }, { "nodes", bt_nodes }, { "endpoints", bt_endpoints }, { "link", bt_link }, { "setDefault", bt_default }, { "winService", bt_winservice }, { "power", bt_power } };
   for (size_t i = 0; i < sizeof list / sizeof *list; i++) { napi_value f = NULL; if (make_function(env, list[i].name, (size_t)-1, list[i].fn, NULL, &f) == 0) set_named(env, exports, list[i].name, f); }
   return exports;
 }

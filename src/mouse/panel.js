@@ -4,6 +4,7 @@ import { hexToRgb, hsl, rgbToHex } from '../lights/effects.js';
 import { DPI_LEVELS, GamingMouse, MOUSE_PRODUCTS, MOUSE_USAGE_PAGE, MOUSE_VENDOR, memory } from './protocol.js';
 import { BUTTON_NAMES, CLICKS, MOUSE_MEDIA, SPECIAL, decodeButton, describeButton, encodeButton } from './buttons.js';
 import { CLICK_EFFECTS, DPI_COLORS, clickMouse } from '../lights/reactions.js';
+import { boost } from '../lights/color.js';
 import { unseen } from '../app/seen.js';
 import { OWN_EFFECTS, mouseZones, ownZones } from './lights.js';
 
@@ -57,7 +58,7 @@ export function createMouse(app) {
         state.mouse.saved = undo.saved; toast('Visszaállt az egér előző, működő beállítása.');
       } else if (healed.includes('memória')) { state.mouse.saved = {}; toast('Az egér memóriája hibás volt. Megjavítottam, már magától is működik.'); } else if (healed.includes('gombok')) toast('Visszakapcsoltam az egér gombjait, már a G HUB nélkül is kattint.');
       state.mouse.unconfirmed = null; confirming?.close();
-      next.onLevel = (i) => { const list = ms?.info ? memory.levels(ms.profile) : []; if (list[i]) changed(list[i], i, list.length); };
+      next.onLevel = (i) => { const list = ms?.info ? memory.levels(ms.profile) : []; if (list.length && i >= list.length) { ms.setDpiLevel(0).catch(() => {}); return; } if (list[i]) changed(list[i], i, list.length); };
       dpi = next.index.dpi ? await next.currentDpi() : 0;
       ms = next; tried = true; shownEffect = ''; last = ''; failing = 0;
       state.mouse.off = false; state.mouse.smart = clone(state.mouse.saved);
@@ -114,7 +115,25 @@ export function createMouse(app) {
   setInterval(auto, 2500);
 
   /* ---------- DPI-váltás jelzése ---------- */
-  let shown = null;
+  let shown = null, dpiTimer = null;
+  const gone = new Set(); // szintek, amelyeket ebben a munkamenetben kivettél
+  // A DPI és a gyakoriság magától mentődik: kattintani ezekkel mindig lehet, ezért nem kell külön jóváhagyni.
+  // Az utolsó változtatás után vár egy kicsit, hogy húzás közben ne írja fölöslegesen a memóriát.
+  function dpiChanged() { clearTimeout(dpiTimer); dpiTimer = setTimeout(saveDpi, 900); }
+  function saveDpi() {
+    if (!ms?.info || !draft || stopping) return;
+    if (busy || saving) { dpiChanged(); return; }
+    const next = memory.withDpi(ms.profile, draft); if (next.every((v, i) => v === ms.profile[i])) return;
+    const before = memory.levels(ms.profile), after = memory.levels(next); for (const v of before) if (!after.includes(v)) gone.add(v); for (const v of after) gone.delete(v);
+    const mine = ms, m = state.mouse, undo = { pid: ms.device.productId, profile: [...ms.profile], saved: clone(m.saved) };
+    saving = (async () => {
+      m.unconfirmed = undo; persist(); // ha közben kihúzod, a következő csatlakozás helyreállítja
+      const ok = await write(next, true);
+      if (ok || (ms === mine && mine.onboard && mine.used && !mine.damaged)) { m.unconfirmed = null; persist(); }
+      if (ok) toast(`DPI elmentve az egérre: ${after.join(', ')}`);
+    })().finally(() => { saving = null; render(); });
+    render();
+  }
   function changed(value, level, count) {
     if (value === dpi) return;
     dpi = value;
@@ -126,10 +145,10 @@ export function createMouse(app) {
   setInterval(async () => {
     if (!ms?.info || !ms.index.dpi || busy) return;
     const mine = ms;
-    try { const v = await mine.currentDpi(); if (ms === mine && !busy) { const list = memory.levels(ms.profile); changed(v, list.indexOf(v), list.length); } failing = 0; } catch (e) { if (ms === mine && !busy) trouble(e); }
+    try { const v = await mine.currentDpi(); if (ms === mine && !busy) { const list = memory.levels(ms.profile); if (gone.has(v) && !list.includes(v)) await mine.setDpiLevel(0); else changed(v, list.indexOf(v), list.length); } failing = 0; } catch (e) { if (ms === mine && !busy) trouble(e); }
   }, 1000);
   const dpiShow = (now) => (shown && now < shown.until ? shown : null);
-  const dpiText = () => `Most: ${dpi} DPI. A DPI gombbal lépkedhetsz a fokozatok között.`;
+  const dpiText = () => `Most: ${dpi} DPI.`;
 
   // Egy-egy kimaradt válasz nem szakadás; ha négy másodpercig semmi nem megy át, újracsatlakozik
   function trouble(e) {
@@ -144,7 +163,7 @@ export function createMouse(app) {
   }
   function tick(colors, keys, now, dark, clicks = []) {
     const m = light(), t = now / 1000, level = dark ? null : dpiShow(now);
-    let zones = dark || m.light === 'off' ? [[0, 0, 0], [0, 0, 0], [0, 0, 0]] : m.light === 'sync' ? mouseZones(colors, keys).map((c) => c.map((v) => Math.round((v * m.bright) / 100))) : m.light === 'own' ? ownZones(m, t * m.speed, input) : preview(m, t);
+    let zones = dark || m.light === 'off' ? [[0, 0, 0], [0, 0, 0], [0, 0, 0]] : m.light === 'sync' ? mouseZones(colors, keys).map((c) => boost(c, m.bright / 100).map(Math.round)) : m.light === 'own' ? ownZones(m, t * m.speed, input) : preview(m, t);
     if (level) zones = [0, 1, 2].map(() => DPI_COLORS[level.level % DPI_COLORS.length]);
     else if (!dark && ['sync', 'own'].includes(m.light)) zones = clickMouse(zones, clicks, t).map((c) => c.map(Math.round));
     if (!unseen() && !holder.hidden) for (const p of paths) p.style.stroke = `rgb(${zones[p.dataset.zone].map((v) => 34 + Math.round(v * 0.867))})`;
@@ -181,9 +200,10 @@ export function createMouse(app) {
   }
 
   /* ---------- Mentés ---------- */
-  async function write(next) {
+  // keep: a többi, még el nem mentett módosítás megmarad a tervezetben
+  async function write(next, keep = false) {
     const mine = ms; busy = true;
-    try { await mine.saveProfile(next); if (ms === mine) draft = mine.profile.slice(); await mine.setDpiLevel(memory.start(mine.profile)).catch(() => {}); if (mine.index.dpi) dpi = await mine.currentDpi(); return true; } catch (e) { if (!stopping) app.fail(e); return false; } finally { busy = false; }
+    try { await mine.saveProfile(next); if (ms === mine) draft = keep && draft ? memory.withDpi(draft, mine.profile) : mine.profile.slice(); await mine.setDpiLevel(memory.start(mine.profile)).catch(() => {}); if (mine.index.dpi) dpi = await mine.currentDpi(); return true; } catch (e) { if (!stopping) app.fail(e); return false; } finally { busy = false; }
   }
   function save(next = draft, done = 'Az egér beállításai elmentve', smart = clone(state.mouse.smart)) {
     if (!ms || busy || saving) return;
@@ -278,12 +298,12 @@ export function createMouse(app) {
   function lightCard() {
     const m = light(), w = m.hw, percent = (v) => `${v}%`;
     const body = {
-      sync: () => [h('p', { class: 'soft' }, 'Az egér három fényzónája a billentyűzet bal, középső és jobb harmadát követi. Minden effekt, jelenet, zene és játék átmegy rá.'), slider('Fényerő', m.bright, [5, 100, 5], percent, (v) => { m.bright = v; persist(); })],
+      sync: () => [h('p', { class: 'soft' }, 'Az egér három fényzónája a billentyűzet bal, középső és jobb harmadát követi. Minden effekt, jelenet, zene és játék átmegy rá.'), slider('Fényerő', m.bright, [5, 200, 5], (v) => (v > 100 ? `${v}% ⚡` : `${v}%`), (v) => { m.bright = v; persist(); })],
       own: () => [h('div', { class: 'choices' }, Object.entries(OWN_EFFECTS).map(([id, name]) => h('button', { class: 'cap', pressed: m.effect === id, onclick: () => { m.effect = id; persist(); render(); } }, name))),
         m.effect === 'static' ? h('div', { class: 'row' }, ['Bal', 'Közép', 'Jobb'].map((n, i) => h('label', { class: 'row' }, n, color(m.zones[i], (v) => { m.zones[i] = v; }, `${n} zóna színe`))))
           : m.effect !== 'spectrum' && h('div', { class: 'row' }, 'Színek', m.stops.map((c, i) => color(c, (v) => { m.stops[i] = v; }, `Egér ${i + 1}. szín`))),
         m.effect === 'flash' && app.audioPicker(),
-        !['static', 'flash'].includes(m.effect) && slider('Sebesség', m.speed, [0.2, 4, 0.1], (v) => `${v.toFixed(1)}×`, (v) => { m.speed = v; persist(); }), slider('Fényerő', m.bright, [5, 100, 5], percent, (v) => { m.bright = v; persist(); })],
+        !['static', 'flash'].includes(m.effect) && slider('Sebesség', m.speed, [0.2, 4, 0.1], (v) => `${v.toFixed(1)}×`, (v) => { m.speed = v; persist(); }), slider('Fényerő', m.bright, [5, 200, 5], (v) => (v > 100 ? `${v}% ⚡` : `${v}%`), (v) => { m.bright = v; persist(); })],
       hw: () => [h('div', { class: 'choices' }, Object.entries(HW).map(([id, name]) => h('button', { class: 'cap', pressed: w.mode === id, onclick: () => { w.mode = id; persist(); render(); } }, name))),
         ['static', 'breathing'].includes(w.mode) && h('label', { class: 'row' }, 'Szín', color(w.color, (v) => { w.color = v; }, 'Egér színe')),
         w.mode !== 'static' && [slider('Sebesség', 21 - w.period / 1000, [1, 20, 1], (v) => `${v}/20`, (v) => { w.period = (21 - v) * 1000; persist(); }), slider('Fényerő', w.brightness, [5, 100, 5], percent, (v) => { w.brightness = v; persist(); })],
@@ -305,7 +325,7 @@ export function createMouse(app) {
   const roles = new Map(); // a kikapcsolt szint szerepe: visszakapcsoláskor visszakapja
   function dpiCard() {
     const list = memory.levels(draft), start = memory.start(draft), shift = memory.shift(draft), r = ms.dpiRange ?? { min: 200, max: 8000, step: 50 };
-    const put = (l, s = start, x = shift) => { memory.setLevels(draft, l, s, x); render(); };
+    const put = (l, s = start, x = shift) => { memory.setLevels(draft, l, s, x); dpiChanged(); render(); };
     // A kikapcsolt szintek nincsenek az egéren, csak a program jegyzi meg őket. Ugyanoda kerülnek vissza, növekvő sorrendben.
     const store = state.mouse, parked = store.parked.filter((v) => !list.includes(v)).sort((a, b) => a - b);
     const rows = list.map((value, i) => ({ value, i })); for (const value of parked) { const at = rows.findIndex((x) => x.value > value); rows.splice(at < 0 ? rows.length : at, 0, { value, i: -1 }); }
@@ -319,7 +339,7 @@ export function createMouse(app) {
     const three = [400, 800, 1600].filter((v) => v >= r.min && v <= r.max);
     const snap = (v) => Math.max(r.min, Math.min(r.max, Math.round(v / r.step) * r.step));
     return h('div', { class: 'card stack' }, h('h2', {}, 'DPI'), h('p', { class: 'soft', id: 'dpi-now' }, dpiText()),
-      h('p', { class: 'soft' }, 'A DPI gomb csak a bekapcsolt szintek között lépked.'),
+      h('p', { class: 'soft' }, 'A DPI gomb csak a bekapcsolt szintek között lépked. Amit itt átállítasz, magától elmentődik az egérre.'),
       h('div', { class: 'levels' }, rows.map((x, n) => {
         const { value: v, i } = x, on = i >= 0, set = (to) => { if (on) { if (to !== v) unpark(v); put(list.map((y, j) => (j === i ? to : y))); } else if (to !== v) { unpark(v); park(to); render(); } };
         const box = h('input', { type: 'number', min: r.min, max: r.max, step: r.step, value: v, 'aria-label': `${n + 1}. szint DPI`, onchange: (e) => set(snap(Number(e.target.value) || v)) });
@@ -332,7 +352,7 @@ export function createMouse(app) {
       h('div', { class: 'row' }, three.length === 3 && list.join() !== three.join() && h('button', { class: 'cap', onclick: () => { park(...list.filter((v) => !three.includes(v))); put(three, 1, 0); } }, 'Csak 400, 800 és 1600'),
         rows.length < DPI_LEVELS && h('button', { class: 'cap', onclick: () => put([...list, snap(Math.min(r.max, Math.max(...rows.map((x) => x.value)) * 2))]) }, 'Szint hozzáadása')),
       h('p', { class: 'soft' }, 'A célzó szint akkor él, amíg nyomva tartod a hozzá rendelt gombot. A gombot lent, a Gomboknál állíthatod be.'),
-      ms.rates?.length > 0 && setting('Lekérdezési gyakoriság', 'Milyen sűrűn jelenti az egér a mozgást.', select(memory.rate(draft), ms.rates.map((x) => [x, `${1000 / x} Hz`]), (v) => { memory.setRate(draft, Number(v)); render(); }, { 'aria-label': 'Egér lekérdezési gyakorisága' })));
+      ms.rates?.length > 0 && setting('Lekérdezési gyakoriság', 'Milyen sűrűn jelenti az egér a mozgást.', select(memory.rate(draft), ms.rates.map((x) => [x, `${1000 / x} Hz`]), (v) => { memory.setRate(draft, Number(v)); dpiChanged(); render(); }, { 'aria-label': 'Egér lekérdezési gyakorisága' })));
   }
   function buttonsCard() {
     const count = Math.min(ms.info.buttons, BUTTON_NAMES.length), action = (i) => state.mouse.smart[i] ?? decodeButton(memory.button(draft, i));
