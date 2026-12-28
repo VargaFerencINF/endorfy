@@ -137,6 +137,7 @@ await click('Counter-Strike 2 kikapcsolása'); await until('kikapcsoláskor elt�
 // A látható ablakban a kisképek és a billentyűzet rajza is él
 await page.getByRole('button', { name: 'Fények', exact: true }).click(); await page.getByRole('button', { name: 'Beépített effekt', exact: true }).click();
 await until('a kisképek kirajzolódtak', () => page.evaluate(() => { const c = [...document.querySelectorAll('#panel canvas')].filter((x) => { const r = x.getBoundingClientRect(); return r.top < innerHeight && r.bottom > 0; }); return c.length > 3 && c.every((x) => x.getContext('2d').getImageData(0, 0, x.width, x.height).data.some((v) => v)); }));
+await page.getByRole('button', { name: 'Játékfények', exact: true }).click(); // a további próbák ezt az oldalt nézik
 
 // Bluetooth-modul: betöltődik a külön folyamatában, adapter nélkül is értelmesen válaszol; a hangkimenet és a mikrofon valóban vált
 const bt = (cmd, ...args) => page.evaluate(([c, a]) => desktop.bt(c, a), [cmd, args]);
