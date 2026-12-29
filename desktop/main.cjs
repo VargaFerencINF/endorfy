@@ -256,27 +256,44 @@ handle('game-setup', async ({ game, on }) => {
 });
 let typing = Promise.resolve(); // két szöveg egymás után, nem összekeverve
 handle('type', (text) => { if (safe) throw new Error('Védett játék fut, ezért most nem írok be szöveget.'); if (!win32) throw new Error('Szöveget csak Windowson tud beírni.'); const mine = typing.then(() => win32.typeText(String(text).slice(0, 5000), () => !!safe)); typing = mine.catch(() => {}); return mine; });
-// Rövid felirat a képernyő sarkában profil-, DPI- vagy fényváltáskor. Csak arra a másfél másodpercre létezik az ablak,
-// kattintani nem lehet rá, és védett játék közben nem jelenik meg: az áttetsző felső ablakokat a csalásvédelmek figyelik.
-let osd = null, osdTimer = null, osdNext = null;
+// Rövid felirat a képernyő sarkában, a játékok fölött is. Csak arra a másfél másodpercre létezik az ablak, és sosem kap fókuszt.
+// Védett játékban csak külön kérésre jelenik meg, és ott sima, átlátszatlan ablakként: az áttetsző, átkattintható felső ablakokat figyelik a csalásvédelmek.
+// A játékba soha nem épül be. Kizárólagos teljes képernyőn bármilyen ablak kidobhatja a játékot: ha ez egyszer megtörténik, megjegyzi, és ott többet nem próbálja.
+let osd = null, osdTimer = null, osdNext = null, kicked = null;
 const closeOsd = () => { clearTimeout(osdTimer); if (osd && !osd.isDestroyed()) osd.destroy(); osd = null; };
+const kickedFile = () => path.join(app.getPath('userData'), 'teljes-kepernyo.json');
+const kickedGames = () => { if (!kicked) try { kicked = new Set(JSON.parse(fs.readFileSync(kickedFile(), 'utf8'))); } catch { kicked = new Set(); } return kicked; };
+const barred = (d) => !!safe && !d.games;
+function exclusive() { try { const s = win32?.screen(); return s?.state === 3 ? { window: s.window, name: win32.foregroundApp() ?? '' } : null; } catch { return null; } }
+// Kidobta-e a játékot a felirat? Ha igen, visszahozza, és megjegyzi
+function watchKick(game) {
+  for (const ms of [250, 700, 1300]) setTimeout(() => {
+    if (kickedGames().has(game.name) || !win32.iconic(game.window)) return;
+    kicked.add(game.name); try { fs.writeFileSync(kickedFile(), JSON.stringify([...kicked])); } catch { /* a munkamenetben akkor is él */ }
+    closeOsd(); if (!safe) win32.raise(game.window);
+  }, ms);
+}
 async function showOsd(d) {
-  if (safe) { closeOsd(); return false; }
+  if (barred(d)) { closeOsd(); return false; }
+  const game = exclusive(); if (game && kickedGames().has(game.name)) { closeOsd(); return false; }
+  const solid = !!safe; if (osd && osd.solid !== solid) closeOsd();
   osdNext = d;
   if (osd && !osd.ready) return true; // még töltődik: ha kész, úgyis a legutóbbit mutatja
-  const W = 340, H = 104, area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea, gap = 14;
+  const W = solid ? 260 : 340, H = solid ? 72 : 104, area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())[game || solid ? 'bounds' : 'workArea'], gap = solid ? 34 : 14;
   const x = d.place?.endsWith('right') ? area.x + area.width - W - gap : d.place?.endsWith('left') ? area.x + gap : area.x + Math.round((area.width - W) / 2), y = d.place?.startsWith('top') ? area.y + gap : area.y + area.height - H - gap;
   clearTimeout(osdTimer);
   if (!osd) {
-    osd = new BrowserWindow({ x, y, width: W, height: H, show: false, frame: false, transparent: true, resizable: false, movable: false, focusable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, roundedCorners: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
-    osd.setIgnoreMouseEvents(true); osd.setAlwaysOnTop(true, 'screen-saver');
+    osd = new BrowserWindow({ x, y, width: W, height: H, show: false, frame: false, transparent: !solid, ...(solid ? { backgroundColor: '#17181b' } : {}), resizable: false, movable: false, focusable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, roundedCorners: solid, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+    osd.solid = solid; if (!solid) osd.setIgnoreMouseEvents(true); osd.setAlwaysOnTop(true, 'screen-saver');
     const mine = osd; mine.webContents.on('render-process-gone', () => { if (osd === mine) closeOsd(); }); mine.on('closed', () => { if (osd === mine) osd = null; });
-    try { await mine.loadFile(path.join(__dirname, 'osd.html')); } catch { if (osd === mine) closeOsd(); if (!mine.isDestroyed()) mine.destroy(); return false; }
-    if (osd !== mine || safe) { if (!mine.isDestroyed()) mine.destroy(); return false; }
+    try { await mine.loadFile(path.join(__dirname, 'osd.html'), solid ? { hash: 'tomor' } : {}); } catch { if (osd === mine) closeOsd(); if (!mine.isDestroyed()) mine.destroy(); return false; }
+    if (osd !== mine || barred(osdNext) || !!safe !== solid) { if (!mine.isDestroyed()) mine.destroy(); return false; }
     mine.ready = true;
     if (osdNext !== d) return showOsd(osdNext);
   }
   osd.setBounds({ x, y, width: W, height: H }); osd.showInactive();
+  osd.setAlwaysOnTop(true, 'screen-saver'); osd.moveTop(); // egy szintén felül lévő játék fölé is; fókuszt ez sem vesz el
+  if (game) watchKick(game);
   osd.webContents.executeJavaScript(`show(${JSON.stringify(d)})`).catch(() => {});
   clearTimeout(osdTimer);
   osdTimer = setTimeout(() => { osd?.webContents.executeJavaScript('hide()').catch(() => {}); osdTimer = setTimeout(closeOsd, 260); }, 1500);
@@ -284,9 +301,10 @@ async function showOsd(d) {
 }
 handle('osd', (d) => {
   if (!d || typeof d.title !== 'string') return false;
+  if (d.test) { kickedGames().clear(); fs.rmSync(kickedFile(), { force: true }); } // a beállítás átkapcsolása mindent újra kipróbál
   if (!d.test && win?.isFocused()) return false; // a program ablakában úgyis látszik
   const num = (v) => (Number.isFinite(v) ? v : -1);
-  return showOsd({ title: d.title.slice(0, 60), text: String(d.text ?? '').slice(0, 60), icon: String(d.icon), tone: String(d.tone), count: num(d.count), level: num(d.level), value: num(d.value), place: String(d.place) });
+  return showOsd({ title: d.title.slice(0, 60), text: String(d.text ?? '').slice(0, 60), icon: String(d.icon), tone: String(d.tone), count: num(d.count), level: num(d.level), value: num(d.value), place: String(d.place), games: d.games === true });
 });
 let updating = false;
 handle('update', async () => {

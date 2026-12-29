@@ -1,5 +1,11 @@
 # Változások
 
+## 3.7.0 (2026-12-29)
+
+- **Felirat a teljes képernyős játékok fölött**: a DPI, a profil, a fejhallgató és a kontroller jelzése keret nélküli és optimalizált teljes képernyőn is megjelenik, és nem vesz el fókuszt a játéktól.
+- Ha egy játék kizárólagos teljes képernyőt használ, és a felirat kidobná belőle, a program visszahozza, megjegyzi, és abban a játékban többet nem próbálja.
+- **Kijelzés védett játékban is**: külön bekapcsolható a Beállításokban. Alapból a csalásvédett játékokban továbbra sincs felirat.
+
 ## 3.6.0 (2026-12-28)
 
 - **Két PS4-kontroller egyszerre**: mindegyik állandó sorszámot és PlayStation-színt kap (kék, piros, zöld, rózsaszín) a listában, a képernyőn, a billentyűzeten, és ha legalább kettő csatlakozik, a fénysávján is.

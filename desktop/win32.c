@@ -8,6 +8,7 @@
 #include <initguid.h>
 #include <mmdeviceapi.h>
 #include <audioclient.h>
+#include <shellapi.h>
 #include <functiondiscoverykeys_devpkey.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -276,6 +277,18 @@ static napi_value mic_mute(napi_env env, napi_callback_info info) {
   return number(env, out);
 }
 
+/* ---------- Teljes képernyős játékok ---------- */
+// Állapot (3: kizárólagos Direct3D teljes képernyő) és az előtérben lévő ablak. A játékhoz magához nem nyúl.
+static napi_value screen_state(napi_env env, napi_callback_info info) {
+  (void)info; QUERY_USER_NOTIFICATION_STATE st = 0; if (FAILED(SHQueryUserNotificationState(&st))) st = 0;
+  wchar_t t[64]; int n = _snwprintf(t, 63, L"%d\t%lu", (int)st, (unsigned long)(uintptr_t)GetForegroundWindow()); napi_value v = NULL;
+  make_string(env, t, n > 0 ? (size_t)n : 0, &v); return v;
+}
+// Lekicsinyítették-e az ablakot
+static napi_value window_iconic(napi_env env, napi_callback_info info) { HWND h = (HWND)(uintptr_t)arg_uint(env, info); return number(env, h && IsWindow(h) && IsIconic(h)); }
+// A véletlenül kidobott játékot visszahozza
+static napi_value window_raise(napi_env env, napi_callback_info info) { HWND h = (HWND)(uintptr_t)arg_uint(env, info); if (h && IsWindow(h)) { ShowWindowAsync(h, SW_RESTORE); SwitchToThisWindow(h, TRUE); } return number(env, 0); }
+
 #define LOAD(var, name) if (!(var = (void *)GetProcAddress(host, name))) return exports
 __declspec(dllexport) int32_t node_api_module_get_api_version_v1(void) { return 8; }
 __declspec(dllexport) napi_value napi_register_module_v1(napi_env env, napi_value exports) {
@@ -284,7 +297,7 @@ __declspec(dllexport) napi_value napi_register_module_v1(napi_env env, napi_valu
   LOAD(make_uint32, "napi_create_uint32"); LOAD(make_bool, "napi_get_boolean"); LOAD(make_string, "napi_create_string_utf16");
   LOAD(make_buffer, "napi_create_arraybuffer"); LOAD(make_function, "napi_create_function"); LOAD(set_named, "napi_set_named_property");
   const struct { const char *name; napi_callback fn; } list[] = { { "isDown", is_down }, { "capsLock", caps_lock }, { "layout", layout }, { "scanToKey", scan_to_key }, { "frontName", front_name }, { "processes", processes }, { "typeUnits", type_units },
-    { "audioStart", audio_start }, { "audioStop", audio_stop }, { "audioRead", audio_read }, { "audioStatus", audio_status }, { "audioFault", audio_fault }, { "audioRate", audio_hz }, { "audioOutputs", audio_outputs }, { "micMute", mic_mute } };
+    { "audioStart", audio_start }, { "audioStop", audio_stop }, { "audioRead", audio_read }, { "audioStatus", audio_status }, { "audioFault", audio_fault }, { "audioRate", audio_hz }, { "audioOutputs", audio_outputs }, { "micMute", mic_mute }, { "screenState", screen_state }, { "windowIconic", window_iconic }, { "windowRaise", window_raise } };
   InitializeCriticalSection(&audio_lock);
   for (size_t i = 0; i < sizeof list / sizeof *list; i++) {
     napi_value f = NULL;

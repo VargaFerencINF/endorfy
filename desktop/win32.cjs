@@ -64,4 +64,5 @@ const audio = {
   outputs: () => api.audioOutputs().split('\n').filter(Boolean).map((line) => { const [id, main, peak, name] = line.split('\t'); return { id, main: main === '1', peak: Number(peak) / 1000, name }; }),
 };
 
-module.exports = { mic: (want) => api.micMute(want), audio, pollMouse, processes, pollKeys, foregroundApp, typeText, capsLock: api.capsLock, resetKeys: () => { held = new Set(); polls = 0; } };
+const screen = () => { const [state, window] = api.screenState().split('\t').map(Number); return { state, window }; };
+module.exports = { screen, iconic: (w) => !!api.windowIconic(w), raise: (w) => { api.windowRaise(w); }, mic: (want) => api.micMute(want), audio, pollMouse, processes, pollKeys, foregroundApp, typeText, capsLock: api.capsLock, resetKeys: () => { held = new Set(); polls = 0; } };

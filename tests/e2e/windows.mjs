@@ -46,6 +46,15 @@ assert.equal(await page.evaluate(() => document.getElementById('profile').select
 // Kijelzés a képernyőn: megjelenik, aztán az ablaka is megszűnik
 assert.equal(await page.evaluate(() => desktop.osd({ title: '1600 DPI', icon: 'dpi', tone: '#1ee66e', count: 4, level: 2, place: 'bottom', test: true })), true); await sleep(700); screen('dist/kijelzes.png');
 const windows = () => browser.contexts()[0].pages().filter((p) => p.url().includes('osd.html')).length; await until('a kijelzés eltűnt', () => windows() === 0);
+// Teljes képernyős „játék” fölött is látszik, és a játék nem veszít fókuszt: egy mindent fedő, legfelső piros ablak figyeli, elvették-e tőle
+const lost = path.join(process.env.TEMP, 'jatek-fokusz.txt'), pixel = path.join(process.env.TEMP, 'jatek-keppont.txt');
+const fullscreen = spawn('powershell', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $f=New-Object Windows.Forms.Form; $f.FormBorderStyle='None'; $f.WindowState='Maximized'; $f.TopMost=$true; $f.BackColor='Red';
+  $f.Add_Shown({ $f.Activate(); Set-Content '${lost}' 'fut' }); $f.Add_Deactivate({ Add-Content '${lost}' 'elvesztette' }); $f.Add_SizeChanged({ if ($f.WindowState -eq 'Minimized') { Add-Content '${lost}' 'lekicsinyitve' } });
+  $t=New-Object Windows.Forms.Timer; $t.Interval=9000; $t.Add_Tick({ $f.Close() }); $t.Start(); [Windows.Forms.Application]::Run($f)`], { stdio: 'ignore' });
+await until('a teljes képernyős ablak kint van', () => existsSync(lost)); await sleep(600);
+const focusLog = readFileSync(lost, 'utf8'); assert.equal(await page.evaluate(() => desktop.osd({ title: '800 DPI', icon: 'dpi', tone: '#1ee66e', count: 3, level: 1, place: 'bottom' })), true); await sleep(600); screen('dist/jatek-folott.png');
+execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.Drawing; $b=[Drawing.Bitmap]::FromFile((Resolve-Path 'dist/jatek-folott.png')); $n=0; for($x=[int]($b.Width/2)-120;$x -lt $b.Width/2+120;$x+=6){for($y=$b.Height-170;$y -lt $b.Height-10;$y+=6){$c=$b.GetPixel($x,$y); if($c.R -lt 90 -and $c.G -lt 90){$n++}}}; $r=$b.GetPixel(40,40); Set-Content '${pixel}' "$n $($r.R)"`]);
+const [darkDots, corner] = readFileSync(pixel, 'utf8').trim().split(' ').map(Number); assert.ok(corner > 200, 'a piros ablak fed mindent'); assert.ok(darkDots > 60, `a felirat a játék fölött van (${darkDots})`); assert.equal(readFileSync(lost, 'utf8'), focusLog, 'a játék nem vesztett fókuszt'); console.log('ok: a felirat a teljes képernyős ablak fölött látszik, fókusz elvétele nélkül'); fullscreen.kill(); await until('a felirat a játék fölül is eltűnt', () => windows() === 0);
 await until('a régi World of Tanks modot kivette', () => !existsSync(oldMod));
 
 const fake = (await build({ entryPoints: ['tests/helpers/fake.js'], bundle: true, write: false, format: 'iife', globalName: 'Fake' })).outputFiles[0].text;
@@ -172,6 +181,7 @@ await page.evaluate(() => { window.clicks = 0; window.got = []; }); tap(); keys(
 assert.deepEqual(await page.evaluate(() => [clicks, got.length]), [0, 0], 'védett módban nem figyel billentyűt és egeret');
 assert.match(await page.evaluate(() => desktop.type('x').then(() => 'beírta', (e) => e.message)), /Védett játék fut/);
 assert.equal(await page.evaluate(() => desktop.osd({ title: 'x', test: true })), false, 'védett módban nincs kijelzés');
+assert.equal(await page.evaluate(() => desktop.osd({ title: '1600 DPI', icon: 'dpi', tone: '#1ee66e', count: 3, level: 2, place: 'bottom', games: true, test: true })), true, 'külön kérésre védett játékban is'); await sleep(600); screen('dist/vedett-kijelzes.png'); await until('a védett játékbeli felirat eltűnt', () => browser.contexts()[0].pages().filter((p) => p.url().includes('osd.html')).length === 0);
 console.log('ok: védett módban nem figyel, nem ír be és nem jelez ki');
 guard.kill();
 await until('utána a figyelés visszatér', async () => { tap(); await sleep(200); return page.evaluate(() => clicks > 0); });
