@@ -13,7 +13,7 @@ contextBridge.exposeInMainWorld('desktop', {
   tray: (info) => ipcRenderer.send('tray-info', info),
   panicStart: () => ipcRenderer.send('panic-start'),
   onUpdate: on('update'), update: () => ipcRenderer.invoke('update'),
-  osd: (d) => ipcRenderer.invoke('osd', d),
+  osd: (d) => ipcRenderer.invoke('osd', d), osdWhy: () => ipcRenderer.invoke('osd-why'),
   lightRivals: () => ipcRenderer.invoke('light-rivals'), lightRivalFix: (step) => ipcRenderer.invoke('light-rival-fix', step),
   mic: (want) => ipcRenderer.invoke('mic', want),
   bt: (cmd, args) => ipcRenderer.invoke('bt', { cmd, args }),

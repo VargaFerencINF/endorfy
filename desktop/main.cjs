@@ -263,20 +263,27 @@ let osd = null, osdTimer = null, osdNext = null, kicked = null;
 const closeOsd = () => { clearTimeout(osdTimer); if (osd && !osd.isDestroyed()) osd.destroy(); osd = null; };
 const kickedFile = () => path.join(app.getPath('userData'), 'teljes-kepernyo.json');
 const kickedGames = () => { if (!kicked) try { kicked = new Set(JSON.parse(fs.readFileSync(kickedFile(), 'utf8'))); } catch { kicked = new Set(); } return kicked; };
-const barred = (d) => !!safe && !d.games;
-function exclusive() { try { const s = win32?.screen(); return s?.state === 3 ? { window: s.window, name: win32.foregroundApp() ?? '' } : null; } catch { return null; } }
+// Mi van most elöl. A csalásvédelem szolgáltatása a játék bezárása után is futhat, ezért nem elég, hogy védett mód van:
+// csak az számít védettnek, ha maga a játék, egy teljes képernyős ablak vagy egy ismeretlen program van előtérben.
+let osdWhy = '';
+function front() {
+  let state = 0, window = 0, name = null;
+  try { ({ state, window } = win32.screen()); name = win32.foregroundApp()?.toLowerCase() ?? null; } catch { /* Windows nélkül nincs mit nézni */ }
+  return { state, window, name: name ?? '', guarded: !!safe && ([2, 3].includes(state) || (safe !== 'mindig' && (!name || !!games.protectedGame([name], safeSet.apps)))) };
+}
 // Kidobta-e a játékot a felirat? Ha igen, visszahozza, és megjegyzi
 function watchKick(game) {
   for (const ms of [250, 700, 1300]) setTimeout(() => {
     if (kickedGames().has(game.name) || !win32.iconic(game.window)) return;
     kicked.add(game.name); try { fs.writeFileSync(kickedFile(), JSON.stringify([...kicked])); } catch { /* a munkamenetben akkor is él */ }
-    closeOsd(); if (!safe) win32.raise(game.window);
+    closeOsd(); osdWhy = `A felirat kidobta a(z) ${game.name || 'játék'} programot a kizárólagos teljes képernyőből, ezért ott többet nem jelenik meg.`; if (!safe) win32.raise(game.window);
   }, ms);
 }
 async function showOsd(d) {
-  if (barred(d)) { closeOsd(); return false; }
-  const game = exclusive(); if (game && kickedGames().has(game.name)) { closeOsd(); return false; }
-  const solid = !!safe; if (osd && osd.solid !== solid) closeOsd();
+  const f = front(), game = f.state === 3 ? f : null, no = (why) => { osdWhy = why; closeOsd(); return false; };
+  if (f.guarded && !d.games) return no(`Nem jelent meg, mert védett játék volt elöl (${f.name || safe}). A „Kijelzés védett játékban is” kapcsolóval engedélyezheted.`);
+  if (game && kickedGames().has(game.name)) return no(`Nem jelent meg, mert a(z) ${game.name || 'játék'} kizárólagos teljes képernyőt használ, és korábban kidobta volna belőle. Állítsd a játékot keret nélkülire, aztán nyomd meg a Próba gombot.`);
+  const solid = f.guarded; if (osd && osd.solid !== solid) closeOsd();
   osdNext = d;
   if (osd && !osd.ready) return true; // még töltődik: ha kész, úgyis a legutóbbit mutatja
   const W = solid ? 260 : 340, H = solid ? 72 : 104, area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())[game || solid ? 'bounds' : 'workArea'], gap = solid ? 34 : 14;
@@ -287,13 +294,14 @@ async function showOsd(d) {
     osd.solid = solid; if (!solid) osd.setIgnoreMouseEvents(true); osd.setAlwaysOnTop(true, 'screen-saver');
     const mine = osd; mine.webContents.on('render-process-gone', () => { if (osd === mine) closeOsd(); }); mine.on('closed', () => { if (osd === mine) osd = null; });
     try { await mine.loadFile(path.join(__dirname, 'osd.html'), solid ? { hash: 'tomor' } : {}); } catch { if (osd === mine) closeOsd(); if (!mine.isDestroyed()) mine.destroy(); return false; }
-    if (osd !== mine || barred(osdNext) || !!safe !== solid) { if (!mine.isDestroyed()) mine.destroy(); return false; }
+    const g = front(); if (osd !== mine || (g.guarded && !osdNext.games) || g.guarded !== solid) { if (!mine.isDestroyed()) mine.destroy(); return false; }
     mine.ready = true;
     if (osdNext !== d) return showOsd(osdNext);
   }
   osd.setBounds({ x, y, width: W, height: H }); osd.showInactive();
   osd.setAlwaysOnTop(true, 'screen-saver'); osd.moveTop(); // egy szintén felül lévő játék fölé is; fókuszt ez sem vesz el
   if (game) watchKick(game);
+  osdWhy = 'Legutóbb megjelent.';
   osd.webContents.executeJavaScript(`show(${JSON.stringify(d)})`).catch(() => {});
   clearTimeout(osdTimer);
   osdTimer = setTimeout(() => { osd?.webContents.executeJavaScript('hide()').catch(() => {}); osdTimer = setTimeout(closeOsd, 260); }, 1500);
@@ -302,10 +310,10 @@ async function showOsd(d) {
 handle('osd', (d) => {
   if (!d || typeof d.title !== 'string') return false;
   if (d.test) { kickedGames().clear(); fs.rmSync(kickedFile(), { force: true }); } // a beállítás átkapcsolása mindent újra kipróbál
-  if (!d.test && win?.isFocused()) return false; // a program ablakában úgyis látszik
   const num = (v) => (Number.isFinite(v) ? v : -1);
   return showOsd({ title: d.title.slice(0, 60), text: String(d.text ?? '').slice(0, 60), icon: String(d.icon), tone: String(d.tone), count: num(d.count), level: num(d.level), value: num(d.value), place: String(d.place), games: d.games === true });
 });
+handle('osd-why', () => osdWhy);
 let updating = false;
 handle('update', async () => {
   if (process.platform !== 'win32') throw new Error('A frissítés a telepített Windows-programban működik.');

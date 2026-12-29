@@ -180,8 +180,11 @@ await page.screenshot({ path: 'dist/vedett.png', fullPage: true });
 await page.evaluate(() => { window.clicks = 0; window.got = []; }); tap(); keys('qqqq'); await sleep(600);
 assert.deepEqual(await page.evaluate(() => [clicks, got.length]), [0, 0], 'védett módban nem figyel billentyűt és egeret');
 assert.match(await page.evaluate(() => desktop.type('x').then(() => 'beírta', (e) => e.message)), /Védett játék fut/);
-assert.equal(await page.evaluate(() => desktop.osd({ title: 'x', test: true })), false, 'védett módban nincs kijelzés');
-assert.equal(await page.evaluate(() => desktop.osd({ title: '1600 DPI', icon: 'dpi', tone: '#1ee66e', count: 3, level: 2, place: 'bottom', games: true, test: true })), true, 'külön kérésre védett játékban is'); await sleep(600); screen('dist/vedett-kijelzes.png'); await until('a védett játékbeli felirat eltűnt', () => browser.contexts()[0].pages().filter((p) => p.url().includes('osd.html')).length === 0);
+// Asztalon a háttérben futó csalásvédelem mellett is megjelenik; teljes képernyőn viszont csak külön kérésre
+assert.equal(await page.evaluate(() => desktop.osd({ title: 'asztal', test: true })), true, 'védett módban az asztalon van kijelzés'); await sleep(400);
+const cover = spawn('powershell', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.Windows.Forms; $f=New-Object Windows.Forms.Form; $f.FormBorderStyle='None'; $f.WindowState='Maximized'; $f.TopMost=$true; $f.BackColor='Blue'; $f.Add_Shown({ $f.Activate() }); $t=New-Object Windows.Forms.Timer; $t.Interval=25000; $t.Add_Tick({ $f.Close() }); $t.Start(); [Windows.Forms.Application]::Run($f)`], { stdio: 'ignore' });
+await until('védett játékban nincs kijelzés', () => page.evaluate(() => desktop.osd({ title: 'x' }).then((v) => v === false))); assert.match(await page.evaluate(() => desktop.osdWhy()), /védett játék volt elöl/);
+assert.equal(await page.evaluate(() => desktop.osd({ title: '1600 DPI', icon: 'dpi', tone: '#1ee66e', count: 3, level: 2, place: 'bottom', games: true, test: true })), true, 'külön kérésre védett játékban is'); await sleep(600); screen('dist/vedett-kijelzes.png'); cover.kill(); await until('a védett játékbeli felirat eltűnt', () => browser.contexts()[0].pages().filter((p) => p.url().includes('osd.html')).length === 0);
 console.log('ok: védett módban nem figyel, nem ír be és nem jelez ki');
 guard.kill();
 await until('utána a figyelés visszatér', async () => { tap(); await sleep(200); return page.evaluate(() => clicks > 0); });

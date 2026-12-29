@@ -1,5 +1,11 @@
 # Változások
 
+## 3.7.1 (2026-12-29)
+
+- **A felirat újra megjelenik**: a játék bezárása után tovább futó csalásvédelem eddig az asztalon is letiltotta. Most csak akkor számít védettnek, ha tényleg a játék van elöl.
+- Az Arclight saját ablaka fölött is látszik.
+- A Beállítások megmondja, ha legutóbb nem jelenhetett meg, és miért. Új „Próba” gomb, amivel játékban is kipróbálható.
+
 ## 3.7.0 (2026-12-29)
 
 - **Felirat a teljes képernyős játékok fölött**: a DPI, a profil, a fejhallgató és a kontroller jelzése keret nélküli és optimalizált teljes képernyőn is megjelenik, és nem vesz el fókuszt a játéktól.
