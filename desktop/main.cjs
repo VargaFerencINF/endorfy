@@ -267,9 +267,9 @@ const kickedGames = () => { if (!kicked) try { kicked = new Set(JSON.parse(fs.re
 // csak az számít védettnek, ha maga a játék, egy teljes képernyős ablak vagy egy ismeretlen program van előtérben.
 let osdWhy = '';
 function front() {
-  let state = 0, window = 0, name = null;
-  try { ({ state, window } = win32.screen()); name = win32.foregroundApp()?.toLowerCase() ?? null; } catch { /* Windows nélkül nincs mit nézni */ }
-  return { state, window, name: name ?? '', guarded: !!safe && ([2, 3].includes(state) || (safe !== 'mindig' && (!name || !!games.protectedGame([name], safeSet.apps)))) };
+  let state = 0, window = 0, full = false, name = null;
+  try { ({ state, window, full } = win32.screen()); name = win32.foregroundApp()?.toLowerCase() ?? null; } catch { /* Windows nélkül nincs mit nézni */ }
+  return { state, window, name: name ?? '', guarded: !!safe && (full || state === 3 || (safe !== 'mindig' && (!name || !!games.protectedGame([name], safeSet.apps)))) };
 }
 // Kidobta-e a játékot a felirat? Ha igen, visszahozza, és megjegyzi
 function watchKick(game) {

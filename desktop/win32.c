@@ -278,10 +278,18 @@ static napi_value mic_mute(napi_env env, napi_callback_info info) {
 }
 
 /* ---------- Teljes képernyős játékok ---------- */
-// Állapot (3: kizárólagos Direct3D teljes képernyő) és az előtérben lévő ablak. A játékhoz magához nem nyúl.
+// Az egész képernyőt lefedi-e az ablak (a Windows asztala nem számít)
+static bool covers(HWND h) {
+  RECT r; MONITORINFO m; wchar_t cls[64] = L""; ZeroMemory(&m, sizeof m); m.cbSize = sizeof m;
+  if (!h || !IsWindowVisible(h) || IsIconic(h) || !GetWindowRect(h, &r) || !GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &m)) return false;
+  GetClassNameW(h, cls, 64); if (!lstrcmpW(cls, L"Progman") || !lstrcmpW(cls, L"WorkerW")) return false;
+  return r.left <= m.rcMonitor.left && r.top <= m.rcMonitor.top && r.right >= m.rcMonitor.right && r.bottom >= m.rcMonitor.bottom;
+}
+// Állapot (3: kizárólagos Direct3D teljes képernyő), az előtérben lévő ablak, és hogy lefedi-e a képernyőt. A játékhoz magához nem nyúl.
 static napi_value screen_state(napi_env env, napi_callback_info info) {
   (void)info; QUERY_USER_NOTIFICATION_STATE st = 0; if (FAILED(SHQueryUserNotificationState(&st))) st = 0;
-  wchar_t t[64]; int n = _snwprintf(t, 63, L"%d\t%lu", (int)st, (unsigned long)(uintptr_t)GetForegroundWindow()); napi_value v = NULL;
+  HWND top = GetForegroundWindow();
+  wchar_t t[64]; int n = _snwprintf(t, 63, L"%d\t%lu\t%d", (int)st, (unsigned long)(uintptr_t)top, covers(top)); napi_value v = NULL;
   make_string(env, t, n > 0 ? (size_t)n : 0, &v); return v;
 }
 // Lekicsinyítették-e az ablakot
