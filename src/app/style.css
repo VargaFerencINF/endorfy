@@ -104,7 +104,7 @@ body[data-size="big"] main { --board: min(1180px, 46vh * 3.35); }
 .cols.studio > :last-child:not(:first-child) { position: sticky; top: 8px; max-height: calc(100vh - var(--top) - 24px); overflow-y: auto; scrollbar-width: thin; }
 .cols.even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .below { margin-top: 20px; }
-.stack { display: grid; gap: 16px; align-content: start; justify-items: start; }
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; justify-items: start; }
 .stack > * { max-width: 100%; }
 .stack > .card { width: 100%; }
 .stack > h2:not(:first-child) { margin-top: 12px; }
@@ -209,6 +209,7 @@ meter { width: 100%; height: 8px; }
 .releases details .quiet { margin-left: 14px; }
 .new { background: var(--lamp); color: #15161a; border-radius: 5px; padding: 0 7px; font-weight: 620; font-size: 13px; }
 
+.path { overflow-wrap: anywhere; color: var(--soft); }
 /* ---------- Bluetooth ---------- */
 .between { justify-content: space-between; width: 100%; }
 .device-list { width: 100%; display: grid; }

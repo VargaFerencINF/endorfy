@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('desktop', {
   quitReady: () => ipcRenderer.send('quit-ready'),
   open: (target) => ipcRenderer.invoke('open', target),
   type: (text) => ipcRenderer.invoke('type', text),
+  skins: (cmd, more = {}) => ipcRenderer.invoke('skins', { ...more, cmd }),
   pickFile: () => ipcRenderer.invoke('pick-file'),
   displays: () => ipcRenderer.invoke('displays'),
   useDisplay: (id) => ipcRenderer.send('use-display', id),

@@ -28,6 +28,7 @@ Telepítés nélkül is kipróbálhatod: töltsd le a `arclight.html` fájlt, é
 | Játékfények: World of Tanks, Counter-Strike 2, EA SPORTS WRC | igen | csak bemutató |
 | Bluetooth-fejhallgatók: keresés, csatlakozás, hibakeresés | igen | nem |
 | PS4-kontroller párosítása és javítása | igen | nem |
+| War Thunder-skinek beszerelése | igen | nem |
 | Védett mód csalásvédelemmel futó játék mellett | igen, magától | nem kell |
 | Élő effektek, jelenetek, rétegek, kijelzők a billentyűkön | igen, a háttérben is | nyitott ablaknál |
 | Reagálás minden programban leütött billentyűre | igen | nem |

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { browser, click, open } from '../helpers/page.mjs';
 const shots = process.argv[2];
-const VIEWS = ['Fények', 'Egér', 'Bluetooth', 'Játékfények', 'Kiosztás', 'Makrók', 'Automatika', 'Extrák', 'Beállítások'];
+const VIEWS = ['Fények', 'Egér', 'Bluetooth', 'Játékfények', 'War Thunder', 'Kiosztás', 'Makrók', 'Automatika', 'Extrák', 'Beállítások'];
 const problems = [];
 await Promise.all([[1320, 900], [1600, 1000], [1060, 720], [900, 640], [760, 560], [420, 800]].map(async ([w, h]) => {
   const page = await open(w, h);

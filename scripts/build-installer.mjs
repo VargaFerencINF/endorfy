@@ -28,7 +28,7 @@ const appDir = path.join(out, 'resources', 'app');
 await mkdir(appDir, { recursive: true });
 run(process.execPath, [path.join(root, 'scripts/build-web.mjs')], { cwd: root });
 await cp(path.join(dist, 'arclight.html'), path.join(appDir, 'arclight.html'));
-for (const f of ['main.cjs', 'preload.cjs', 'win32.cjs', 'games.cjs', 'updater.cjs', 'bluetooth.cjs', 'bt-host.cjs', 'osd.html']) await cp(path.join(here, f), path.join(appDir, f));
+for (const f of ['main.cjs', 'preload.cjs', 'win32.cjs', 'games.cjs', 'updater.cjs', 'bluetooth.cjs', 'bt-host.cjs', 'skins.cjs', 'osd.html']) await cp(path.join(here, f), path.join(appDir, f));
 await cp(path.join(assets, 'icon.png'), path.join(appDir, 'icon.png'));
 await writeFile(path.join(appDir, 'package.json'), JSON.stringify({ name: 'arclight', productName: 'Arclight', version, main: 'main.cjs' }));
 run('x86_64-w64-mingw32-gcc', ['-shared', '-O2', '-s', '-Wall', '-Wextra', '-o', path.join(appDir, 'win32.node'), path.join(here, 'win32.c'), '-luser32', '-lole32', '-loleaut32', '-luuid']);

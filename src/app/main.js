@@ -9,6 +9,7 @@ import { SLOT_COUNT, createExtras, assignSlots, slotCode, slotKeys, isNight } fr
 import { DEMO_LENGTH, GameLink, demoSound, demoState } from '../lights/gamelink.js';
 import { MOUSE_AT, clickAlive, clickLight, cover, dpiLight } from '../lights/reactions.js';
 import { createBluetooth } from '../bluetooth/panel.js';
+import { createSkins } from '../skins/panel.js';
 import { createMouse } from '../mouse/panel.js';
 import { seen, unseen } from './seen.js';
 import { clearTiles, drawTiles, tile } from './gallery.js';
@@ -506,8 +507,9 @@ function hwChanged() {
 }
 
 /* ---------- Nézetek ---------- */
-const VIEWS = { light: 'Fények', mouse: 'Egér', bluetooth: 'Bluetooth', games: 'Játékfények', keys: 'Kiosztás', macros: 'Makrók', auto: 'Automatika', extras: 'Extrák', settings: 'Beállítások' };
+const VIEWS = { light: 'Fények', mouse: 'Egér', bluetooth: 'Bluetooth', games: 'Játékfények', skins: 'War Thunder', keys: 'Kiosztás', macros: 'Makrók', auto: 'Automatika', extras: 'Extrák', settings: 'Beállítások' };
 const ICONS = {
+  skins: '<path d="M4 15h16l1.5 2.5A2 2 0 0 1 19.8 20H4.2a2 2 0 0 1-1.7-2.5zM6 15v-3h9v3M9 12V9h5v3M14 10.5h7"/>',
   bluetooth: '<path d="M7 8l10 8-5 4.5v-17L17 8 7 16"/>',
   games: '<rect x="3" y="7" width="18" height="11" rx="5"/><path d="M8 10.5v4M6 12.5h4M15 11.5h.01M17.5 13.5h.01"/>',
   mouse: '<rect x="6.5" y="3" width="11" height="18" rx="5.5"/><path d="M12 6.5v3.5"/>',
@@ -520,7 +522,7 @@ const HINTS = {
   paint: 'Kattints vagy húzd végig az egeret a billentyűkön. Jobb gombbal törölsz. A program nélkül csak mentés után marad meg.',
   live: desktop ? 'Az élő effekt addig fut, amíg az Arclight fut, a háttérben is. Utána visszatér a billentyűzet saját fénye.' : 'Az élő effekt addig fut, amíg ez az ablak nyitva van. Utána visszatér a billentyűzet saját fénye.',
   keys: 'Válaszd ki a billentyűt vagy a tekerőt, amelyiknek más feladatot adnál.',
-  macros: 'A makrókat a Kiosztás fülön rendelheted billentyűhöz.', auto: 'Profil- és fényváltás magától, amikor kell.', extras: 'Hangok, időzítő, játékok és statisztika.', settings: '', mouse: 'Logitech G102 és G203 LIGHTSYNC.', games: 'A játék eseményei a billentyűzeten.', bluetooth: 'Fejhallgatók keresése, csatlakoztatása és javítása, a Windows menüi nélkül.',
+  macros: 'A makrókat a Kiosztás fülön rendelheted billentyűhöz.', auto: 'Profil- és fényváltás magától, amikor kell.', extras: 'Hangok, időzítő, játékok és statisztika.', settings: '', mouse: 'Logitech G102 és G203 LIGHTSYNC.', games: 'A játék eseményei a billentyűzeten.', skins: 'Letöltött skinek beszerelése egy kattintással.', bluetooth: 'Fejhallgatók keresése, csatlakoztatása és javítása, a Windows menüi nélkül.',
 };
 // Újrarajzolás után a fókusz ugyanarra a vezérlőre kerül vissza, így billentyűzetről is kezelhető marad.
 // A név a vezérlő saját felirata vagy a címkéjének szövege, így két hasonló jelölő sem keveredik össze.
@@ -560,11 +562,11 @@ function render() {
   $('profile').replaceChildren(...state.profiles.map((x) => h('option', { value: x.id, selected: x.id === p.id }, x.name)));
   $('profile-delete').disabled = state.profiles.length < 2;
   $('views').replaceChildren(...Object.entries(VIEWS).map(([id, name]) => h('button', { class: `nav-item${{ keys: ' group', auto: ' group', settings: ' last' }[id] ?? ''}`, title: name, 'aria-label': name, pressed: id === view, onclick: () => { stopRecording(); extras.endGame(); view = id; render(); $('scroll').scrollTop = 0; scrollTo(0, 0); } }, icon(id), name)));
-  document.body.dataset.size = ['mouse', 'bluetooth', 'games', 'macros', 'auto', 'settings'].includes(view) ? 'small' : view === 'keys' || p.light === 'paint' ? 'big' : 'mid';
+  document.body.dataset.size = ['mouse', 'bluetooth', 'games', 'skins', 'macros', 'auto', 'settings'].includes(view) ? 'small' : view === 'keys' || p.light === 'paint' ? 'big' : 'mid';
   $('title').textContent = VIEWS[view];
   $('mouse-status').hidden = !mouse.connected(); $('mouse-status').className = 'status on'; $('mouse-status').textContent = 'G102'; headsetStatus();
   $('hint').textContent = HINTS[view === 'light' ? p.light : view];
-  $('panel').replaceChildren(...{ light: lightPanel, mouse: mouse.panel, bluetooth: bluetooth.panel, games: gamesPanel, keys: keysPanel, macros: macrosPanel, auto: extras.autoPanel, extras: extras.extrasPanel, settings: settingsPanel }[view]().filter(Boolean));
+  $('panel').replaceChildren(...{ light: lightPanel, mouse: mouse.panel, bluetooth: bluetooth.panel, games: gamesPanel, skins: skins.panel, keys: keysPanel, macros: macrosPanel, auto: extras.autoPanel, extras: extras.extrasPanel, settings: settingsPanel }[view]().filter(Boolean));
   $('mouse').hidden = !mouse.connected() && view !== 'mouse';
   drawLegends();
   syncDesktop();
@@ -1216,6 +1218,7 @@ async function toggleMic() {
 setInterval(() => { if (native() && desktop.mic && micKeys().length) desktop.mic(0).then((v) => { mic = v; if (muted && v === 0) { muted = false; osd('mic', 'A mikrofon már nem néma', { tone: '#ffb020' }); toast('A mikrofonod már nem néma: másik mikrofon lett az alapértelmezett, vagy máshol visszakapcsolták.', true); } }).catch(() => {}); }, 2000);
 function headsetStatus() { const s = bluetooth.status(), el = $('headset-status'); el.hidden = !s; el.className = 'status on'; el.title = s?.name ?? ''; el.textContent = s ? `${s.name.length > 18 ? `${s.name.slice(0, 17)}…` : s.name}${s.battery === null ? '' : ` ${s.battery}%`}` : ''; }
 const bluetooth = createBluetooth({ state, persist, render, osd, ask, native, view: () => view, status: headsetStatus, changed: () => {}, toKeys: () => { view = 'keys'; render(); $('scroll').scrollTop = 0; }, pulse: (color) => { if (!dark) clicks = [...clicks.slice(-5), { kind: 'wave', at: performance.now() / 1000, tone: 0.5, color }]; } });
+const skins = createSkins({ render, ask, fail, native, view: () => view });
 const mouse = createMouse({ osd, state, persist, render, fail, input, profile, refreshSlots, ask, keyEditor, slotCode: (id) => (state.slots[id] === undefined ? null : slotCode(state.slots[id], state.signal)), smartEditor: extras.smartEditor, describe: (a) => describeAction(a, [], state.legend), hearing: () => !!source?.an, audioPicker });
 $('mouse').onclick = () => { stopRecording(); extras.endGame(); view = 'mouse'; render(); };
 navigator.getBattery?.().then((b) => { battery = b; }).catch(() => {});

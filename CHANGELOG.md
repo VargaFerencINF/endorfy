@@ -1,5 +1,11 @@
 # Változások
 
+## 3.8.0 (2026-12-31)
+
+- **War Thunder-skinek beszerelése**: új oldal. Kiválasztod a letöltött .zip, .rar vagy .7z fájlt, a program megkeresi a játékot (Steam vagy Gaijin), kicsomagolja, és a UserSkins mappába teszi. Egyszerre többet is.
+- A beszerelt skinek listája, törlés a Lomtárba, a játék indítása és a skinmappa megnyitása egy gombbal.
+- Csak a skin leíróját és képeit másolja, programot soha. Meglévő skint csak rákérdezés után cserél.
+
 ## 3.7.1 (2026-12-29)
 
 - **A felirat újra megjelenik**: a játék bezárása után tovább futó csalásvédelem eddig az asztalon is letiltotta. Most csak akkor számít védettnek, ha tényleg a játék van elöl.

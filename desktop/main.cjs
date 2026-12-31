@@ -6,6 +6,7 @@ const { execFile, spawn } = require('node:child_process');
 const updater = require('./updater.cjs');
 
 const games = require('./games.cjs');
+const skins = require('./skins.cjs');
 
 const VENDOR_ID = 0x3299;
 let win32 = null;
@@ -329,6 +330,29 @@ handle('update', async () => {
     });
     setTimeout(() => app.quit(), 400);
   } finally { updating = false; }
+});
+// War Thunder-skinek. Beszerelni csak azt lehet, amit a felhasználó az imént a fájlválasztóban kijelölt.
+const wtFile = () => path.join(app.getPath('userData'), 'warthunder.json');
+let wtPicked = [];
+const wtSaved = () => { try { return JSON.parse(fs.readFileSync(wtFile(), 'utf8')).root ?? null; } catch { return null; } };
+const wtSave = (root) => { try { fs.writeFileSync(wtFile(), JSON.stringify({ root })); } catch { /* legközelebb újra megkeresi */ } };
+handle('skins', async ({ cmd, root, replace, name }) => {
+  if (cmd === 'pick') { wtPicked = (await dialog.showOpenDialog(win, { title: 'Melyik letöltött skint tegyem be?', defaultPath: app.getPath('downloads'), properties: ['openFile', 'multiSelections', 'dontAddToRecent'], filters: [{ name: 'Letöltött skin', extensions: ['zip', 'rar', '7z'] }], buttonLabel: 'Beszerelés' })).filePaths; return wtPicked; }
+  if (cmd === 'folder') {
+    const dir = (await dialog.showOpenDialog(win, { title: 'Hol van a War Thunder?', properties: ['openDirectory', 'dontAddToRecent'], buttonLabel: 'Ez az' })).filePaths[0]; if (!dir) return null;
+    const hit = [dir, path.dirname(dir)].find(skins.isGame); if (!hit) throw new Error('Ebben a mappában nincs War Thunder. Azt válaszd, amelyikben a launcher.exe van.');
+    wtSave(hit); return hit;
+  }
+  if (cmd === 'state') {
+    const list = await skins.findGames({ libraries: games.steamLibraries(await games.steamPath()), saved: wtSaved() }), one = list.find((g) => g.root === root) ?? list[0]; if (root && one?.root === root) wtSave(root);
+    return { root: one?.root ?? null, games: list.map(({ root: r, kind }) => ({ root: r, kind })), list: one ? skins.installed(one.root) : [] };
+  }
+  if (typeof root !== 'string' || !skins.isGame(root)) throw new Error('Nem találom a War Thundert. Válaszd ki újra a mappáját.');
+  if (cmd === 'install') return skins.install(root, wtPicked, replace === true);
+  if (cmd === 'remove') { if (!skins.installed(root).some((s) => s.name === name)) throw new Error('Ez a skin már nincs meg.'); return void await shell.trashItem(path.join(skins.folder(root), name)); }
+  if (cmd === 'open') { fs.mkdirSync(skins.folder(root), { recursive: true }); const e = await shell.openPath(skins.folder(root)); if (e) throw new Error(e); return undefined; }
+  if (cmd === 'run') { if (/[\\/]steamapps[\\/]/i.test(root)) return void await shell.openExternal(`steam://rungameid/${skins.STEAM_ID}`); const e = await shell.openPath(path.join(root, 'launcher.exe')); if (e) throw new Error(`Nem sikerült elindítani: ${e}`); return undefined; }
+  throw new Error('Ismeretlen parancs.');
 });
 handle('pick-file', async () => (await dialog.showOpenDialog(win, { title: 'Mit indítson a billentyű?', properties: ['openFile', 'dontAddToRecent'], buttonLabel: 'Kiválasztás' })).filePaths[0] ?? null);
 // A hangkimenet figyelése: null leállítja, üres szöveg az alapértelmezett kimenet

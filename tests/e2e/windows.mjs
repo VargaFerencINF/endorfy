@@ -165,6 +165,15 @@ const mic = (w) => page.evaluate((x) => desktop.mic(x), w); if (await mic(0) !==
 const lamp = () => execFileSync('reg', ['query', 'HKCU\\Software\\Microsoft\\Lighting', '/v', 'AmbientLightingEnabled'], { encoding: 'utf8' }), rivals = await page.evaluate(() => desktop.lightRivals());
 assert.deepEqual(rivals, { names: [], lamp: false, dynamic: false }); execFileSync('reg', ['add', 'HKCU\\Software\\Microsoft\\Lighting', '/v', 'AmbientLightingEnabled', '/t', 'REG_DWORD', '/d', '1', '/f']); await page.evaluate(() => desktop.lightRivalFix('windows')); assert.match(lamp(), /0x0/); await page.evaluate(() => desktop.lightRivalFix('undo')); assert.match(lamp(), /0x1/); console.log('ok: a Dinamikus megvilágítás átkapcsolható');
 
+// War Thunder: megtalálja a gépen, és ékezetes zipből, 7z-ből, csomagból is a helyére teszi a skint
+const wt = path.join(process.env.LOCALAPPDATA, 'WarThunder'), src = mkdtempSync(path.join(process.env.TEMP, 'skin-')), blk = 'replace_tex{ from:t="a_c*" to:t="a.dds" }'; mkdirSync(path.join(wt, 'win64'), { recursive: true }); writeFileSync(path.join(wt, 'win64', 'aces.exe'), '');
+const wtState = await page.evaluate(() => desktop.skins('state')); assert.equal(wtState.root?.toLowerCase(), wt.toLowerCase()); assert.deepEqual(wtState.list, []);
+const skinLib = (await import('../../desktop/skins.cjs')).default; for (const n of ['Tigris téli őszi', 'Hetes']) { mkdirSync(path.join(src, n)); writeFileSync(path.join(src, n, 'germ_tiger.blk'), blk); writeFileSync(path.join(src, n, 'a.dds'), 'x'); writeFileSync(path.join(src, n, 'rossz.exe'), 'x'); }
+execFileSync('powershell', ['-NoProfile', '-Command', `Compress-Archive -Path '${path.join(src, 'Tigris téli őszi')}' -DestinationPath '${path.join(src, 'ékezetes.zip')}'`]); execFileSync('C:\\Program Files\\7-Zip\\7z.exe', ['a', path.join(src, 'hetes.7z'), path.join(src, 'Hetes')], { stdio: 'ignore' });
+const put = await skinLib.install(wt, [path.join(src, 'ékezetes.zip'), path.join(src, 'hetes.7z')]); console.log('skinek:', JSON.stringify(put)); assert.deepEqual([put.done.map((d) => d.name).sort(), put.failed], [['Hetes', 'Tigris téli őszi'], []]);
+assert.deepEqual(readdirSync(path.join(wt, 'UserSkins', 'Tigris téli őszi')).sort(), ['a.dds', 'germ_tiger.blk']); assert.equal((await page.evaluate((root) => desktop.skins('state', { root }), wt)).list.length, 2);
+await page.evaluate((root) => desktop.skins('remove', { root, name: 'Hetes' }), wt); assert.equal(existsSync(path.join(wt, 'UserSkins', 'Hetes')), false); assert.match(await page.evaluate((root) => desktop.skins('remove', { root, name: '..' }).then(() => 'törölte', (e) => e.message), wt), /már nincs meg/); console.log('ok: a War Thunder-skinek a helyükre kerülnek');
+
 // A G HUB futását észreveszi
 assert.equal(await page.evaluate(() => desktop.hubRunning()), false);
 const hubExe = path.join(steam, 'lghub_agent.exe'); copyFileSync('C:\\Windows\\System32\\PING.EXE', hubExe); spawn(hubExe, ['-n', '60', '127.0.0.1'], { stdio: 'ignore' });

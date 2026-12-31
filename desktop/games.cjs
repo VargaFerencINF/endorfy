@@ -127,8 +127,8 @@ function readToken(file) {
 
 /* ---------- Védett játék felismerése ---------- */
 // Vagy a játékot ismeri fel, vagy a vele együtt induló védelmet. A mindig futókat (például Vanguard) nem, mert azzal sosem lenne vége.
-const GAMES = ['cs2.exe', 'wrc.exe', 'worldoftanks.exe', 'valorant-win64-shipping.exe', 'league of legends.exe', 'r5apex.exe', 'r5apex_dx12.exe', 'fortniteclient-win64-shipping.exe', 'cod.exe', 'rainbowsix.exe', 'escapefromtarkov.exe'];
+const GAMES = ['cs2.exe', 'wrc.exe', 'worldoftanks.exe', 'valorant-win64-shipping.exe', 'league of legends.exe', 'r5apex.exe', 'r5apex_dx12.exe', 'fortniteclient-win64-shipping.exe', 'cod.exe', 'rainbowsix.exe', 'escapefromtarkov.exe', 'aces.exe'];
 const GUARDS = /^(easyanticheat.*|eaanticheat.*|beservice.*)\.exe$/;
 const protectedGame = (names, extra = []) => { const list = names.map((n) => n.toLowerCase()); return list.find((n) => GAMES.includes(n) || extra.includes(n)) ?? list.find((n) => GUARDS.test(n)) ?? null; };
 
-module.exports = { CS2_PORT, WRC_PORT, WRC_FLOATS, WRC_BYTES, readWrc, listenCs2, listenWrc, wotFolders, removeWotMod, steamPath, cs2Folder, setCs2, setWrc, readToken, protectedGame };
+module.exports = { CS2_PORT, WRC_PORT, WRC_FLOATS, WRC_BYTES, readWrc, listenCs2, listenWrc, wotFolders, removeWotMod, steamPath, steamLibraries, cs2Folder, setCs2, setWrc, readToken, protectedGame };
