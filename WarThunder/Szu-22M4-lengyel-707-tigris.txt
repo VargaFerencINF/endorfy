@@ -1,0 +1,28 @@
+﻿WT LIVE FELTÖLTÉS: Lengyel 707-es NATO-tigris
+Feltöltendő fájl: Szu-22M4-lengyel-707-tigris.zip
+Jármű: Su-22M4 (Germany), Su-22M4 WTD61
+Típus: Semi-historical
+Képek: legalább egy saját, játékban készült képernyőkép (jó, ha oldalról, felülről és az orráról is van)
+
+===== CÍM =====
+Su-22M4 - Polish Air Force "707" Tiger
+
+===== LEÍRÁS (ezt másold be) =====
+Su-22M4 - Polish Air Force "707" Tiger
+
+Tiger scheme of Polish Air Force "707": roaring tiger heads on the nose, black stripes over an orange-yellow-white fade, flame-like tongues along the spine, striped fin cap and wing fences, and a tiger-striped 800 l drop tank.
+The real "707" is a two-seat Su-22UM3K, so the artwork is adapted to the single-seat Su-22M4. The layout follows photos but is not a stripe-by-stripe copy. The striped ventral fin of the real aircraft is not included.
+
+Works on: Su-22M4, Su-22M4 WTD61
+Textures: 4096x4096 DDS
+Installation: extract the folder into War Thunder/UserSkins, then select "su_22m4_lengyel_707_tigris" under Customization > User Skin.
+Markings and camouflage are hand-made. Panel lines and surface detail come from the stock game texture.
+Reference: https://www.aeroresource.co.uk/historic-reports/a-polish-air-force-fitter-farewell/
+
+#su22 #su22m4 #su_22m4 #fitter #semihistorical #poland #polish #tiger #natotiger #tigermeet
+
+===== MAGYARUL =====
+Lengyel 707-es NATO-tigris
+
+Üvöltő tigrisfej, narancs-sárga-fehér alapon fekete csíkok, lángnyelvek a háton, csíkos farokvég, szárnykerítés és 800 literes póttartály.
+Az igazi 707-es kétüléses Szu-22UM3K, a mintát az együlésesre igazítottuk. Nem csíkról csíkra pontos másolat, és az igazi gép csíkos hasi uszonya nincs rajta.

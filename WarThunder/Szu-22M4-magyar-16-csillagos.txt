@@ -1,0 +1,28 @@
+﻿WT LIVE FELTÖLTÉS: Csillagos magyar 16-os Szu-22, 80-as évek
+Feltöltendő fájl: Szu-22M4-magyar-16-csillagos.zip
+Jármű: Su-22M4 (Germany), Su-22M4 WTD61
+Típus: Semi-historical
+Képek: legalább egy saját, játékban készült képernyőkép (jó, ha oldalról, felülről és az orráról is van)
+
+===== CÍM =====
+Su-22M4 - Hungarian People's Army "16", Taszár, 1980s
+
+===== LEÍRÁS (ezt másold be) =====
+Su-22M4 - Hungarian People's Army "16", Taszár, 1980s
+
+Cold War Hungarian Fitter "16" from Taszár with the red star insignia of the Hungarian People's Army (white and green centre). Dark green, green, olive and brown camouflage with a wavy demarcation line and a stencilled red "16" with white outline.
+The real aircraft was a Su-22M3. The right front follows a close-up colour photo; the other areas and the star placement are based on other aircraft of the same squadron.
+
+Works on: Su-22M4, Su-22M4 WTD61
+Textures: 4096x4096 DDS
+Installation: extract the folder into War Thunder/UserSkins, then select "su_22m4_magyar_16_csillagos" under Customization > User Skin.
+Markings and camouflage are hand-made. Panel lines and surface detail come from the stock game texture.
+Reference: http://www.easternorbat.com/html/new_hungarian_su-22_eng.html
+
+#su22 #su22m4 #su_22m4 #fitter #semihistorical #hungary #hungarian #magyar #coldwar
+
+===== MAGYARUL =====
+Csillagos magyar 16-os Szu-22, 80-as évek
+
+Hidegháborús taszári gép, fehér-zöld közepű vörös csillaggal. Sötét terepszín hullámos hasvonallal, sablonos piros 16-os.
+Az igazi gép Szu-22M3 volt. A jobb oldal eleje közeli színes fotó alapján készült, a többi rész és a csillag a század más gépei alapján.

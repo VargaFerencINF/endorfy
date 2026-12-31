@@ -1,0 +1,28 @@
+﻿WT LIVE FELTÖLTÉS: Szovjet piros 37-es, ezüstfehér
+Feltöltendő fájl: Szu-22M4-szovjet-37-ezustfeher.zip
+Jármű: Su-22M4 (Germany), Su-22M4 WTD61
+Típus: Semi-historical
+Képek: legalább egy saját, játékban készült képernyőkép (jó, ha oldalról, felülről és az orráról is van)
+
+===== CÍM =====
+Su-22M4 - Soviet "37 Red", silver with red fin cap
+
+===== LEÍRÁS (ezt másold be) =====
+Su-22M4 - Soviet "37 Red", silver with red fin cap
+
+Light silver Fitter "37 Red" with a red fin cap, large plain red stars, silver nose cone with a red tip and light rust staining behind the cockpit. Includes a custom surface map for a satin silver finish.
+Based on two photos of the aircraft displayed at Temryuk, Russia. It may have been repainted for display, so the in-service look is not confirmed. Both photos show the right side; the left side mirrors it.
+
+Works on: Su-22M4, Su-22M4 WTD61
+Textures: 4096x4096 DDS
+Installation: extract the folder into War Thunder/UserSkins, then select "su_22m4_szovjet_37_feher" under Customization > User Skin.
+Markings and camouflage are hand-made. Panel lines and surface detail come from the stock game texture.
+Reference: https://commons.wikimedia.org/wiki/Category:Sukhoi_Su-17_museum_aircraft
+
+#su22 #su22m4 #su_22m4 #fitter #semihistorical #ussr #soviet #silver #su17
+
+===== MAGYARUL =====
+Szovjet piros 37-es, ezüstfehér
+
+Világos ezüst gép vörös farokvéggel, nagy, szegély nélküli csillaggal, piros hegyű orrkúppal.
+A Tyemrjukban kiállított gép két fotója alapján készült. Lehet, hogy a kiállításhoz átfestették. Mindkét fotó a jobb oldalt mutatja, a bal ennek a párja.

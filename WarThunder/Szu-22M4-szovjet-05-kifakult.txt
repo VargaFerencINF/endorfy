@@ -1,0 +1,28 @@
+﻿WT LIVE FELTÖLTÉS: Szovjet Szu-17M4, kifakult 05-ös
+Feltöltendő fájl: Szu-22M4-szovjet-05-kifakult.zip
+Jármű: Su-22M4 (Germany), Su-22M4 WTD61
+Típus: Semi-historical
+Képek: legalább egy saját, játékban készült képernyőkép (jó, ha oldalról, felülről és az orráról is van)
+
+===== CÍM =====
+Su-22M4 - Soviet Su-17M4 "05", sun-faded
+
+===== LEÍRÁS (ezt másold be) =====
+Su-22M4 - Soviet Su-17M4 "05", sun-faded
+
+Heavily weathered Su-17M4 "05" as displayed outdoors at Monino: brown paint faded to pink, peeling patches, half-worn blue numbers and the ghost of the old warning triangle on the nose.
+This shows the museum condition, not an in-service look. The left side follows photos; the right side and wings are reconstructed. The red nose cone imitates the museum intake cover.
+
+Works on: Su-22M4, Su-22M4 WTD61
+Textures: 4096x4096 DDS
+Installation: extract the folder into War Thunder/UserSkins, then select "su_22m4_szovjet_05_kifakult" under Customization > User Skin.
+Markings and camouflage are hand-made. Panel lines and surface detail come from the stock game texture.
+Reference: https://www.kpopov.ru/military/monino_su.htm
+
+#su22 #su22m4 #su_22m4 #fitter #semihistorical #ussr #soviet #weathered #su17m4
+
+===== MAGYARUL =====
+Szovjet Szu-17M4, kifakult 05-ös
+
+A Moninóban szabadtéren álló Szu-17M4: rózsaszínesre fakult, málló festék, félig lekopott kék 05-ös.
+Ez a múzeumi állapot, nem a szolgálat közbeni. A bal oldal fotók alapján készült, a jobb oldal és a szárnyak kiegészítések.

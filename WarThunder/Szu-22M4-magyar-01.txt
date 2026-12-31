@@ -1,0 +1,28 @@
+﻿WT LIVE FELTÖLTÉS: Magyar 01-es Szu-22, Taszár, 90-es évek
+Feltöltendő fájl: Szu-22M4-magyar-01.zip
+Jármű: Su-22M4 (Germany), Su-22M4 WTD61
+Típus: Semi-historical
+Képek: legalább egy saját, játékban készült képernyőkép (jó, ha oldalról, felülről és az orráról is van)
+
+===== CÍM =====
+Su-22M4 - Hungarian Air Force "01", Taszár, 1990s
+
+===== LEÍRÁS (ezt másold be) =====
+Su-22M4 - Hungarian Air Force "01", Taszár, 1990s
+
+Hungarian Air Force Fitter "01" from Taszár air base, home of the "Wasp" squadron. Dark green, green, olive and red-brown camouflage with blue-grey undersides, red "01" with white outline, the snarling wasp on both sides of the nose, and the Hungarian triangle insignia on the fin and wings.
+The real aircraft was a Su-22M3, so the pattern is adapted to the Su-22M4. The left front follows photos; the right side, rear fuselage and wings are reconstructed.
+
+Works on: Su-22M4, Su-22M4 WTD61
+Textures: 4096x4096 DDS
+Installation: extract the folder into War Thunder/UserSkins, then select "su_22m4_magyar_01" under Customization > User Skin.
+Markings and camouflage are hand-made. Panel lines and surface detail come from the stock game texture.
+Reference: https://airbase.blog.hu/2015/11/29/deritsd_fel_es_semmisitsd_meg_ii_resz
+
+#su22 #su22m4 #su_22m4 #fitter #semihistorical #hungary #hungarian #magyar #hunaf
+
+===== MAGYARUL =====
+Magyar 01-es Szu-22, Taszár, 90-es évek
+
+A taszári 01-es gép, az orrán a vicsorgó darázzsal. Zöld-barna terepszín, kékesszürke has, piros 01-es fehér kerettel, magyar háromszög a farkon és a szárnyakon.
+Az igazi gép Szu-22M3 volt, a mintát az M4-esre igazítottuk. A bal oldal eleje fotó alapján készült, a jobb oldal, a hátsó rész és a szárnyak kiegészítések.

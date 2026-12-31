@@ -1,0 +1,28 @@
+﻿WT LIVE FELTÖLTÉS: Szovjet ezüst Szu-17, kék 24-es
+Feltöltendő fájl: Szu-22M4-szovjet-24-ezust.zip
+Jármű: Su-22M4 (Germany), Su-22M4 WTD61
+Típus: Semi-historical
+Képek: legalább egy saját, játékban készült képernyőkép (jó, ha oldalról, felülről és az orráról is van)
+
+===== CÍM =====
+Su-22M4 - Soviet Su-17 "24 Blue", bare metal
+
+===== LEÍRÁS (ezt másold be) =====
+Su-22M4 - Soviet Su-17 "24 Blue", bare metal
+
+Natural metal scheme inspired by the early Su-17 "24 Blue" at the Central Air Force Museum, Monino. Includes a custom surface map, so the skin reflects light like real metal, with slightly different panel tones, dark steel discs at the wing roots, red stars and a green fin cap.
+The red nose cone imitates the red intake cover seen in the museum photos. The real aircraft is an early Su-17; the wing stars are typical placement, not taken from photos.
+
+Works on: Su-22M4, Su-22M4 WTD61
+Textures: 4096x4096 DDS
+Installation: extract the folder into War Thunder/UserSkins, then select "su_22m4_szovjet_24_ezust" under Customization > User Skin.
+Markings and camouflage are hand-made. Panel lines and surface detail come from the stock game texture.
+Reference: https://aviamuseum.ru/su-17/
+
+#su22 #su22m4 #su_22m4 #fitter #semihistorical #ussr #soviet #baremetal #silver
+
+===== MAGYARUL =====
+Szovjet ezüst Szu-17, kék 24-es
+
+Festetlen fém gép a moninói múzeum kék 24-ese alapján. Saját fényvisszaverő réteget kapott, ezért fémként csillog.
+A piros orrkúp a múzeumi védőtakarót idézi. Az igazi gép korai Szu-17, a szárnycsillagok a szokásos helyükre kerültek, fotó nem igazolja őket.

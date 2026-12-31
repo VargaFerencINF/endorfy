@@ -1,0 +1,28 @@
+﻿WT LIVE FELTÖLTÉS: Vietnámi ezüst 5832-es
+Feltöltendő fájl: Szu-22M4-vietnam-5832.zip
+Jármű: Su-22M4 (Germany), Su-22M4 WTD61
+Típus: Semi-historical
+Képek: legalább egy saját, játékban készült képernyőkép (jó, ha oldalról, felülről és az orráról is van)
+
+===== CÍM =====
+Su-22M4 - Vietnam People's Air Force "5832", silver
+
+===== LEÍRÁS (ezt másold be) =====
+Su-22M4 - Vietnam People's Air Force "5832", silver
+
+Silver-painted Vietnamese Fitter "5832" with stencilled red numbers, orange intake warning arrows and dark green fin cap. Includes a custom surface map for a satin silver finish.
+Based on photos of the preserved aircraft. The wing insignia is the standard Vietnamese marking; it is not visible in the photos.
+
+Works on: Su-22M4, Su-22M4 WTD61
+Textures: 4096x4096 DDS
+Installation: extract the folder into War Thunder/UserSkins, then select "su_22m4_vietnam_5832" under Customization > User Skin.
+Markings and camouflage are hand-made. Panel lines and surface detail come from the stock game texture.
+Reference: https://commons.wikimedia.org/wiki/Category:Sukhoi_Su-22_in_Vietnamese_service
+
+#su22 #su22m4 #su_22m4 #fitter #semihistorical #vietnam #vpaf #silver
+
+===== MAGYARUL =====
+Vietnámi ezüst 5832-es
+
+Ezüstszürke vietnámi gép sablonos piros számmal, narancs nyíllal és sötétzöld farokvéggel. Selymes ezüst felületet kapott.
+A kiállított gép fotói alapján készült. A szárnyjelzés a szokásos vietnámi jel, a fotókon nem látszik.

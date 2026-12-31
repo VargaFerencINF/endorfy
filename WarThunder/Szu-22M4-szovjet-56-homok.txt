@@ -1,0 +1,28 @@
+﻿WT LIVE FELTÖLTÉS: Szovjet homokszínű 56-os
+Feltöltendő fájl: Szu-22M4-szovjet-56-homok.zip
+Jármű: Su-22M4 (Germany), Su-22M4 WTD61
+Típus: Semi-historical
+Képek: legalább egy saját, játékban készült képernyőkép (jó, ha oldalról, felülről és az orráról is van)
+
+===== CÍM =====
+Su-22M4 - Soviet "56 Red", sand camouflage
+
+===== LEÍRÁS (ezt másold be) =====
+Su-22M4 - Soviet "56 Red", sand camouflage
+
+Sand, ochre and mauve camouflage of the Su-17UM3 "56 Red" at the Central Air Force Museum, Monino. Sharp demarcation line, pale blue undersides, faded red numbers and stars, green fin cap.
+The real aircraft is a two-seater. The left side follows photos; the right side and wings are reconstructed. The red nose cone imitates the museum intake cover.
+
+Works on: Su-22M4, Su-22M4 WTD61
+Textures: 4096x4096 DDS
+Installation: extract the folder into War Thunder/UserSkins, then select "su_22m4_szovjet_56_homok" under Customization > User Skin.
+Markings and camouflage are hand-made. Panel lines and surface detail come from the stock game texture.
+Reference: https://aviamuseum.ru/su-17um-3/
+
+#su22 #su22m4 #su_22m4 #fitter #semihistorical #ussr #soviet #desert #su17
+
+===== MAGYARUL =====
+Szovjet homokszínű 56-os
+
+Okker, mályva és homokszínű sávok a moninói 56-os alapján, világoskék hassal, fakó piros számmal.
+Az igazi gép kétüléses. A bal oldal fotók alapján készült, a jobb oldal és a szárnyak kiegészítések. A piros orrkúp a múzeumi védőtakarót idézi.

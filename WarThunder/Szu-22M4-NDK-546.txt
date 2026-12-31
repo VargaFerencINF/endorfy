@@ -1,0 +1,28 @@
+﻿WT LIVE FELTÖLTÉS: NDK 546, a JBG-77 búcsúfestése, 1990
+Feltöltendő fájl: Szu-22M4-NDK-546.zip
+Jármű: Su-22M4 (Germany), Su-22M4 WTD61
+Típus: Semi-historical
+Képek: legalább egy saját, játékban készült képernyőkép (jó, ha oldalról, felülről és az orráról is van)
+
+===== CÍM =====
+Su-22M4 - East German "546", JBG-77 farewell scheme, 1990
+
+===== LEÍRÁS (ezt másold be) =====
+Su-22M4 - East German "546", JBG-77 farewell scheme, 1990
+
+The farewell scheme of East German Su-22M4 "546" of JBG-77, Laage, September 1990. Tiger head on the nose, blue-yellow-red band across the spine, red ring with flames on the rear fuselage, yellow fin arrow and rudder, East German insignia, and yellow 800 l drop tanks with a tiger.
+Only small photos were available, so the tiger head, flames and tank tiger are simplified redraws, and most of the right side mirrors the left.
+
+Works on: Su-22M4, Su-22M4 WTD61
+Textures: 4096x4096 DDS
+Installation: extract the folder into War Thunder/UserSkins, then select "su_22m4_ndk_546_bucsu" under Customization > User Skin.
+Markings and camouflage are hand-made. Panel lines and surface detail come from the stock game texture.
+Reference: https://acesflyinghigh.wordpress.com/2015/11/17/combat-jets-of-the-east-german-air-force-1970-to-1987-the-modernization/
+
+#su22 #su22m4 #su_22m4 #fitter #semihistorical #ddr #nva #eastgermany #germany #tiger
+
+===== MAGYARUL =====
+NDK 546, a JBG-77 búcsúfestése, 1990
+
+A laagei JBG-77 búcsúgépe 1990-ből: tigrisfej az orrán, kék-sárga-piros szalag, lángok, sárga nyíl és oldalkormány, tigrises 800 literes póttartály.
+Csak kis képek voltak róla, ezért a rajzok egyszerűsítettek, a jobb oldal nagyrészt a bal tükörképe.

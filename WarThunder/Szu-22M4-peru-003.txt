@@ -1,0 +1,28 @@
+﻿WT LIVE FELTÖLTÉS: Perui 003-as Szu-22
+Feltöltendő fájl: Szu-22M4-peru-003.zip
+Jármű: Su-22M4 (Germany), Su-22M4 WTD61
+Típus: Semi-historical
+Képek: legalább egy saját, játékban készült képernyőkép (jó, ha oldalról, felülről és az orráról is van)
+
+===== CÍM =====
+Su-22M4 - Peruvian Air Force "003"
+
+===== LEÍRÁS (ezt másold be) =====
+Su-22M4 - Peruvian Air Force "003"
+
+Peruvian Air Force Fitter "003", preserved at Las Palmas. Pale blue patches over off-white, faded matt finish, red-white-red fin flash and a worn green fin cap.
+The real aircraft is an earlier Su-22 variant. The left side follows a colour photo; the right side is based on an old black and white photo that may show another Peruvian aircraft; the wings are reconstructed.
+
+Works on: Su-22M4, Su-22M4 WTD61
+Textures: 4096x4096 DDS
+Installation: extract the folder into War Thunder/UserSkins, then select "su_22m4_peru_003" under Customization > User Skin.
+Markings and camouflage are hand-made. Panel lines and surface detail come from the stock game texture.
+Reference: https://commons.wikimedia.org/wiki/Category:Sukhoi_Su-22_in_Peruvian_service
+
+#su22 #su22m4 #su_22m4 #fitter #semihistorical #peru #peruvian #fap
+
+===== MAGYARUL =====
+Perui 003-as Szu-22
+
+Las Palmasban kiállított perui gép. Halvány kék foltok törtfehéren, kopott, matt felület, piros-fehér-piros zászló.
+Az igazi gép régebbi változat. A bal oldal színes fotó, a jobb egy régi fekete-fehér kép alapján készült, amely másik gépet is mutathat. A szárnyak kiegészítések.
