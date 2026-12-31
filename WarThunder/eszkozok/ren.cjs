@@ -1,0 +1,2 @@
+// SVG-k képpé: node ren.cjs camo37 dec37
+const { chromium } = require('playwright'), fs = require('fs'); (async () => { const b = await chromium.launch(); for (const n of process.argv.slice(2)) { const p = await b.newPage({ viewport: { width: 4096, height: 4096 } }); await p.setContent('<style>*{margin:0;background:transparent}svg{display:block}</style>' + fs.readFileSync(__dirname + '/' + n + '.svg', 'utf8')); await p.screenshot({ path: __dirname + '/' + n + '.png', omitBackground: true }); await p.close(); } await b.close(); })();
